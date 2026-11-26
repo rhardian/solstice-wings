@@ -124,6 +124,39 @@ body {
   max-width: 72ch;
 }
 
+.airframe-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.airframe-pill {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(154, 210, 232, 0.22);
+  background: rgba(14, 27, 44, 0.58);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.airframe-pill.selected {
+  border-color: var(--accent-cyan);
+  background: rgba(24, 52, 76, 0.78);
+}
+
+.airframe-pill strong {
+  display: block;
+  font-size: 13px;
+}
+
+.airframe-pill span {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
 .sortie-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

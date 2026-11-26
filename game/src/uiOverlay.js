@@ -1,9 +1,10 @@
 // Briefing hangar screen, pause dialog, flight manual panel, toast notifications, and touchdown/crash telemetry debrief.
 
-import { SORTIES } from './config.js';
+import { AIRFRAMES, SORTIES } from './config.js';
 
 export function createUiOverlay(callbacks) {
   const briefingScreen = document.getElementById('briefing-screen');
+  const airframeList = document.getElementById('airframe-list');
   const sortieList = document.getElementById('sortie-list');
   const launchBtn = document.getElementById('launch-sortie-btn');
   const toggleHelpBtn = document.getElementById('toggle-help-btn');
@@ -35,6 +36,24 @@ export function createUiOverlay(callbacks) {
   const toastStack = document.getElementById('toast-stack');
 
   let selectedSortieIndex = 0;
+  let selectedAirframeIndex = 0;
+
+  function renderAirframePills() {
+    if (!airframeList) return;
+    airframeList.innerHTML = '';
+    AIRFRAMES.forEach((af, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `airframe-pill${idx === selectedAirframeIndex ? ' selected' : ''}`;
+      btn.innerHTML = `<strong>${af.name} (${af.callsign})</strong><span>${af.role} · FUEL ${af.fuelCapacityKg}KG</span>`;
+      btn.addEventListener('click', () => {
+        selectedAirframeIndex = idx;
+        renderAirframePills();
+        callbacks.onSelectAirframe?.(af);
+      });
+      airframeList.appendChild(btn);
+    });
+  }
 
   function renderSortieCards() {
     sortieList.innerHTML = '';
@@ -59,9 +78,10 @@ export function createUiOverlay(callbacks) {
     });
   }
 
+  renderAirframePills();
   renderSortieCards();
 
-  launchBtn.addEventListener('click', () => callbacks.onLaunchSortie?.(SORTIES[selectedSortieIndex]));
+  launchBtn.addEventListener('click', () => callbacks.onLaunchSortie?.(SORTIES[selectedSortieIndex], AIRFRAMES[selectedAirframeIndex]));
   toggleHelpBtn.addEventListener('click', () => controlsPanel.classList.toggle('hidden'));
   closeHelpBtn.addEventListener('click', () => controlsPanel.classList.add('hidden'));
 

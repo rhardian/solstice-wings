@@ -1,7 +1,7 @@
 // 6-DOF aerodynamic flight physics, energy management, fuel burn, airframe damage, and runway/carrier touchdown evaluation.
 
 import * as THREE from 'three';
-import { AIRCRAFT_SPEC, FLAP_MODES, RUNWAYS, UNITS, WORLD } from './config.js';
+import { AIRCRAFT_SPEC, AIRFRAMES, FLAP_MODES, RUNWAYS, UNITS, WORLD } from './config.js';
 import { sampleTerrainHeight } from './terrain.js';
 
 const _fwd = new THREE.Vector3();
@@ -48,7 +48,7 @@ export function findRunwayUnderAircraft(x, z, margin = 8) {
 /**
  * Creates a clean initial flight state for a given sortie spawn configuration.
  */
-export function createAircraftState(sortie) {
+export function createAircraftState(sortie, airframe = AIRFRAMES[0]) {
   const sp = sortie.spawn;
   const headingRad = sp.headingDeg * UNITS.DEG_TO_RAD;
   const dirX = Math.sin(headingRad);
@@ -58,6 +58,7 @@ export function createAircraftState(sortie) {
   const speed = sp.speedMps ?? 0;
 
   return {
+    airframe,
     position: new THREE.Vector3(sp.x, sp.y, sp.z),
     velocity: new THREE.Vector3(dirX * speed, 0, dirZ * speed),
     quaternion: q,
@@ -84,7 +85,7 @@ export function createAircraftState(sortie) {
     propAngle: 0,
 
     // Resource & airframe integrity state
-    fuelKg: AIRCRAFT_SPEC.FUEL_CAPACITY_KG * (sortie.fuelStartRatio ?? 0.9),
+    fuelKg: airframe.fuelCapacityKg * (sortie.fuelStartRatio ?? 0.9),
     fuelRatio: sortie.fuelStartRatio ?? 0.9,
     hull: 100,
     engineAlive: true,
@@ -125,7 +126,9 @@ export function computeLiftAndDrag(state, relativeAirVel, forward, up) {
   const effectiveAoa = aoa + 0.045; // slight positive wing incidence for level cruise
   let cl = 4.65 * effectiveAoa + flap.liftBonus;
 
-  const stalling = !state.onGround && airspeed > 10 && (Math.abs(aoa) > critAoa || airspeed < (flap.id > 0 ? AIRCRAFT_SPEC.STALL_SPEED_FLAPS_MPS : AIRCRAFT_SPEC.STALL_SPEED_CLEAN_MPS) * 0.96);
+  const af = state.airframe ?? AIRFRAMES[0];
+  const stallLimit = flap.id > 0 ? af.stallCleanMps * 0.78 : af.stallCleanMps;
+  const stalling = !state.onGround && airspeed > 10 && (Math.abs(aoa) > critAoa || airspeed < stallLimit * 0.96);
 
   if (Math.abs(aoa) > critAoa) {
     const excess = Math.min(1.0, (Math.abs(aoa) - critAoa) / 0.35);
@@ -136,12 +139,12 @@ export function computeLiftAndDrag(state, relativeAirVel, forward, up) {
   const airDensity = 1.225 * Math.exp(-Math.max(0, state.position.y) / 8500);
   const qDyn = 0.5 * airDensity * airspeed * airspeed;
 
-  const liftN = qDyn * AIRCRAFT_SPEC.WING_AREA_M2 * cl;
+  const liftN = qDyn * af.wingAreaM2 * cl;
 
   const cd0 = 0.024 + flap.dragPenalty + state.gearDeploy * 0.028 + state.airbrake * 0.095 + (1 - state.hull / 100) * 0.018;
   const cdInduced = (cl * cl) / (Math.PI * 7.6 * 0.82);
   const cdStall = stalling ? 0.14 : 0;
-  const dragN = qDyn * AIRCRAFT_SPEC.WING_AREA_M2 * (cd0 + cdInduced + cdStall);
+  const dragN = qDyn * af.wingAreaM2 * (cd0 + cdInduced + cdStall);
 
   return { airspeed, aoa, liftN, dragN, stalling, qDyn };
 }
@@ -151,6 +154,7 @@ export function computeLiftAndDrag(state, relativeAirVel, forward, up) {
  */
 export function updateFuelAndDamage(state, dt) {
   if (state.crashed) return;
+  const af = state.airframe ?? AIRFRAMES[0];
 
   if (state.engineAlive && state.fuelKg > 0) {
     const t = state.throttle;
@@ -161,7 +165,7 @@ export function updateFuelAndDamage(state, dt) {
     state.fuelKg = Math.max(0, state.fuelKg - burnRate * dt);
   }
 
-  state.fuelRatio = state.fuelKg / AIRCRAFT_SPEC.FUEL_CAPACITY_KG;
+  state.fuelRatio = state.fuelKg / af.fuelCapacityKg;
   state.lowFuel = state.fuelRatio < 0.25;
   state.bingoFuel = state.fuelRatio < 0.10;
 
@@ -170,9 +174,9 @@ export function updateFuelAndDamage(state, dt) {
     state.throttle = 0;
   }
 
-  state.overspeed = state.airspeedMps > AIRCRAFT_SPEC.REDLINE_SPEED_MPS;
+  state.overspeed = state.airspeedMps > af.redlineMps;
   if (state.overspeed) {
-    const excess = state.airspeedMps - AIRCRAFT_SPEC.REDLINE_SPEED_MPS;
+    const excess = state.airspeedMps - af.redlineMps;
     state.hull = Math.max(0, state.hull - excess * 0.45 * dt);
   }
 
@@ -384,15 +388,16 @@ export function stepAerodynamics(state, input, biome, dt, timeSec) {
   _up.set(0, 1, 0).applyQuaternion(state.quaternion).normalize();
   _right.set(1, 0, 0).applyQuaternion(state.quaternion).normalize();
 
-  // Thrust force (with afterburner boost above 85% throttle)
+  // Thrust force (scales per selectable airframe, with afterburner boost above 85% throttle)
+  const af = state.airframe ?? AIRFRAMES[0];
   const thrustN = state.engineAlive
     ? state.throttle > 0.85
-      ? AIRCRAFT_SPEC.MAX_THRUST_N + ((state.throttle - 0.85) / 0.15) * (AIRCRAFT_SPEC.AFTERBURNER_THRUST_N - AIRCRAFT_SPEC.MAX_THRUST_N)
-      : state.throttle * AIRCRAFT_SPEC.MAX_THRUST_N
+      ? af.maxThrustN + ((state.throttle - 0.85) / 0.15) * (af.afterburnerThrustN - af.maxThrustN)
+      : state.throttle * af.maxThrustN
     : 0;
 
   // Assemble forces in world space
-  _forceWorld.set(0, -AIRCRAFT_SPEC.MASS_KG * WORLD.GRAVITY, 0);
+  _forceWorld.set(0, -af.massKg * WORLD.GRAVITY, 0);
   _forceWorld.addScaledVector(_fwd, thrustN);
   _forceWorld.addScaledVector(_up, aero.liftN);
 
@@ -403,11 +408,11 @@ export function stepAerodynamics(state, input, biome, dt, timeSec) {
 
   // Weathervane lateral alignment (keeps velocity cleanly tracking the nose with realistic slip)
   const sideSlip = relAirVel.dot(_right);
-  _forceWorld.addScaledVector(_right, -sideSlip * AIRCRAFT_SPEC.MASS_KG * (state.onGround ? 5.5 : 1.85));
+  _forceWorld.addScaledVector(_right, -sideSlip * af.massKg * (state.onGround ? 5.5 : 1.85));
 
   // Integrate velocity
   const prevVy = state.velocity.y;
-  state.velocity.addScaledVector(_forceWorld, dt / AIRCRAFT_SPEC.MASS_KG);
+  state.velocity.addScaledVector(_forceWorld, dt / af.massKg);
 
   // Subtle velocity alignment toward nose for crisp, joyful flight feel without rails
   if (!state.onGround && aero.airspeed > 18) {

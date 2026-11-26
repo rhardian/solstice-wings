@@ -1,21 +1,21 @@
 // Solstice Wings — Main WebGL engine orchestrator, fixed-timestep physics loop, and sortie lifecycle controller.
 
 import * as THREE from 'three';
-import { createAircraftState, stepAerodynamics } from './aerodynamics.js';
-import { buildKestrelAircraft } from './aircraftModel.js';
-import { createFlightAudio } from './audioSynth.js';
-import { createCameraRig } from './cameraRig.js';
-import { BIOMES, FLAP_MODES, SORTIES } from './config.js';
+import { AIRFRAMES, BIOMES, FLAP_MODES, SORTIES } from './config.js';
 import { createFlightControls } from './controls.js';
-import { createFlightEffects } from './effects.js';
-import { createHudRenderer } from './hudCanvas.js';
-import { buildWorldLandmarks } from './landmarks.js';
-import { createMissionController } from './missions.js';
-import { applyShotPreset } from './shotDirector.js';
+import { createCameraRig } from './cameraRig.js';
+import { createFlightAudio } from './audioSynth.js';
+import { createOceanSurface } from './waterShader.js';
 import { createAtmosphericSky } from './skyShader.js';
 import { buildArchipelagoTerrain } from './terrain.js';
+import { createFlightEffects } from './effects.js';
+import { createAircraftState, stepAerodynamics } from './aerodynamics.js';
+import { createMissionController } from './missions.js';
+import { buildKestrelAircraft } from './aircraftModel.js';
+import { createHudRenderer } from './hudCanvas.js';
+import { buildWorldLandmarks } from './landmarks.js';
 import { createUiOverlay } from './uiOverlay.js';
-import { createOceanSurface } from './waterShader.js';
+import { applyShotPreset } from './shotDirector.js';
 
 const sceneCanvas = document.getElementById('scene-canvas');
 const hudCanvas = document.getElementById('hud-canvas');
@@ -51,8 +51,9 @@ const audio = createFlightAudio();
 // Engine runtime state
 const BIOME_KEYS = Object.keys(BIOMES);
 let currentSortie = SORTIES[0];
+let currentAirframe = AIRFRAMES[0];
 let currentBiome = BIOMES[currentSortie.biome];
-let aircraftState = createAircraftState(currentSortie);
+let aircraftState = createAircraftState(currentSortie, currentAirframe);
 let gamePhase = 'briefing'; // 'briefing' | 'flying' | 'paused' | 'debrief'
 let simFrozen = false;
 let simTimeSec = 0;
@@ -93,10 +94,12 @@ function buildCrashDebrief(state) {
 
 function startSortie(sortie, opts = {}) {
   currentSortie = sortie;
+  if (opts.airframe) currentAirframe = opts.airframe;
   simFrozen = false;
   applyBiome(sortie.biome);
   effects.resetEffects();
-  aircraftState = createAircraftState(sortie);
+  aircraftModel.applyAirframeVariant(currentAirframe);
+  aircraftState = createAircraftState(sortie, currentAirframe);
   mission.loadSortie(sortie);
   cameraRig.setMode('chase');
   aircraftModel.updateAircraftAnimations(aircraftState, 0.016, simTimeSec, false);
@@ -115,14 +118,18 @@ function startSortie(sortie, opts = {}) {
 }
 
 const ui = createUiOverlay({
+  onSelectAirframe(af) {
+    currentAirframe = af;
+    aircraftModel.applyAirframeVariant(af);
+  },
   onPreviewSortie(sortie) {
     currentSortie = sortie;
     applyBiome(sortie.biome);
-    aircraftState = createAircraftState(sortie);
+    aircraftState = createAircraftState(sortie, currentAirframe);
     mission.loadSortie(sortie);
   },
-  onLaunchSortie(sortie) {
-    startSortie(sortie);
+  onLaunchSortie(sortie, af) {
+    startSortie(sortie, { airframe: af ?? currentAirframe });
   },
   onResume() {
     if (gamePhase === 'paused') {

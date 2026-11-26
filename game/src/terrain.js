@@ -203,14 +203,15 @@ export function buildArchipelagoTerrain() {
   const tmpNormal = new THREE.Vector3();
   const color = new THREE.Color();
 
-  const cSeabed = new THREE.Color(0x164a56);
-  const cSand = new THREE.Color(0xdcc393);
-  const cGrassLow = new THREE.Color(0x467948);
-  const cGrassHigh = new THREE.Color(0x5b8244);
-  const cPine = new THREE.Color(0x2c4b37);
-  const cBasalt = new THREE.Color(0x4b4c54);
-  const cSlate = new THREE.Color(0x69707a);
-  const cSnow = new THREE.Color(0xeef5fc);
+  const cSurf = new THREE.Color(0xdcf4f7);
+  const cSeabed = new THREE.Color(0x165a66);
+  const cSand = new THREE.Color(0xe5cd9d);
+  const cGrassLow = new THREE.Color(0x4d874b);
+  const cGrassHigh = new THREE.Color(0x6c964c);
+  const cPine = new THREE.Color(0x2c4e38);
+  const cBasalt = new THREE.Color(0x52555e);
+  const cSlate = new THREE.Color(0x6e7885);
+  const cSnow = new THREE.Color(0xf2f7fd);
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -221,22 +222,26 @@ export function buildArchipelagoTerrain() {
     sampleTerrainNormal(x, z, tmpNormal);
     const slope = 1.0 - tmpNormal.y;
     const isAlpine = smoothstep(-780, -1180, z);
-    const noiseTint = fbm2D(x * 0.008, z * 0.008, 2) * 0.06;
+    const strata = Math.sin(y * 0.24) * 0.04;
+    const noiseTint = fbm2D(x * 0.008, z * 0.008, 2) * 0.06 + strata * smoothstep(0.18, 0.42, slope);
 
-    if (y < 0.4) {
-      color.copy(cSeabed).lerp(cSand, smoothstep(-9, 0.4, y));
-    } else if (y < 6.5 && !isAlpine) {
-      color.copy(cSand).lerp(cGrassLow, smoothstep(1.2, 6.5, y));
+    if (y < -0.6) {
+      color.copy(cSeabed).lerp(cSand, smoothstep(-8, -0.6, y));
+    } else if (y < 1.35) {
+      // Bright shoreline surf foam band right at sea level
+      color.copy(cSurf).lerp(cSand, smoothstep(-0.2, 1.35, y));
+    } else if (y < 7.0 && !isAlpine) {
+      color.copy(cSand).lerp(cGrassLow, smoothstep(1.5, 7.0, y));
     } else {
-      const grassBase = color.copy(cGrassLow).lerp(cGrassHigh, smoothstep(15, 75, y));
+      const grassBase = color.copy(cGrassLow).lerp(cGrassHigh, smoothstep(16, 78, y));
       if (isAlpine > 0.05) {
         grassBase.lerp(cPine, isAlpine * 0.85);
       }
-      const rockBlend = smoothstep(0.16, 0.40, slope) + smoothstep(135, 220, y) * 0.65;
+      const rockBlend = smoothstep(0.14, 0.36, slope) + smoothstep(130, 215, y) * 0.65;
       color.lerp(isAlpine > 0.4 ? cSlate : cBasalt, Math.min(1, rockBlend));
 
-      const snowHeight = isAlpine > 0.3 ? 132 : 225;
-      const snowBlend = smoothstep(snowHeight, snowHeight + 55, y) * (1 - smoothstep(0.32, 0.56, slope));
+      const snowHeight = isAlpine > 0.3 ? 128 : 220;
+      const snowBlend = smoothstep(snowHeight, snowHeight + 52, y) * (1 - smoothstep(0.34, 0.58, slope));
       color.lerp(cSnow, Math.max(0, Math.min(1, snowBlend)));
     }
 

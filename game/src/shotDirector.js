@@ -119,6 +119,8 @@ export function applyShotPreset(shotName, engine) {
     engine.cameraRig.setMode('chase');
     engine.aircraftModel.updateAircraftAnimations(st, 0.1, 12.4, false);
     engine.effects.seedWingtipTrails(engine.aircraftModel, fwd);
+    // Show an active parachuting supply crate descending cleanly into Outpost Bravo's flare zone
+    engine.effects.spawnSupplyCrate(new THREE.Vector3(-235, floorY + 74, -1545), new THREE.Vector3(2, -4, 0));
     for (let i = 0; i < 8; i++) {
       engine.effects.updateWingtipTrails(st, engine.aircraftModel, 0.08);
     }
@@ -131,7 +133,7 @@ export function applyShotPreset(shotName, engine) {
   }
 
   if (shotName === 'carrier-touchdown') {
-    // Shot 4: Dawn Patrol arrested carrier deck landing on CVN-42 Tidebreaker with clean tire smoke & right-docked debrief
+    // Shot 4: Dawn Patrol arrested carrier deck landing on CVN-42 Tidebreaker with wire sparks, tire smoke & debrief
     const sortie = SORTIES[2];
     engine.startSortie(sortie, { skipBriefing: true });
     const st = engine.getAircraftState();
@@ -154,11 +156,12 @@ export function applyShotPreset(shotName, engine) {
 
     engine.aircraftModel.updateAircraftAnimations(st, 0.1, 18.0, false);
     engine.effects.emitTouchdownSmoke(st.position, 10, new THREE.Vector3(0, 0, 1));
+    engine.effects.emitWireSparks(st.position, 12);
 
-    // Port-quarter deck hero view: entire aircraft + tire smoke cleanly left of the Debrief card, CVN-42 island gleaming behind
+    // Port-quarter deck hero view: entire aircraft + wire sparks cleanly left of Debrief card, detailed CVN-42 island gleaming behind
     engine.cameraRig.setStaticCinemaView(
-      new THREE.Vector3(carrier.centerX - 18.5, carrier.elevation + 6.6, carrier.centerZ + 62),
-      new THREE.Vector3(carrier.centerX + 9.5, carrier.elevation + 5.8, carrier.centerZ + 14),
+      new THREE.Vector3(carrier.centerX - 18.2, carrier.elevation + 6.8, carrier.centerZ + 62),
+      new THREE.Vector3(carrier.centerX + 9.5, carrier.elevation + 6.2, carrier.centerZ + 12),
       54,
     );
 

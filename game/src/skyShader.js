@@ -1,4 +1,5 @@
-// Custom GLSL Rayleigh/Mie atmospheric sky dome, 3-point sunlit lighting rig, luminous stylized cloud deck, and storm rain.
+// Custom GLSL Rayleigh/Mie atmospheric sky dome with procedural volumetric cirrus/cumulus banks,
+// soft painted-alpha 3D cloud billboards, 3-point cinematic lighting rig, and storm rain streaks.
 
 import * as THREE from 'three';
 
@@ -30,19 +31,20 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    float a = hash(i);
-    float b = hash(i + vec2(1.0, 0.0));
-    float c = hash(i + vec2(0.0, 1.0));
-    float d = hash(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    return mix(
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
   }
 
   float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 5; i++) {
       v += a * noise(p);
-      p = p * 2.04 + vec2(13.2, 7.8);
+      p = rot * p * 2.03 + vec2(11.4, 6.7);
       a *= 0.5;
     }
     return v;
@@ -52,111 +54,115 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 dir = normalize(vWorldDir);
     float h = clamp(dir.y, 0.0, 1.0);
 
-    // Three-band natural Rayleigh sky gradient: deep azure zenith -> warm mid sky -> glowing horizon
-    vec3 upperSky = mix(uMidSkyColor, uZenithColor, smoothstep(0.08, 0.62, h));
-    vec3 sky = mix(uHorizonColor, upperSky, smoothstep(0.0, 0.28, h));
+    vec3 upperSky = mix(uMidSkyColor, uZenithColor, smoothstep(0.08, 0.60, h));
+    vec3 sky = mix(uHorizonColor, upperSky, smoothstep(0.0, 0.27, h));
 
-    // Sun Mie scattering glow and crisp solar disk
     vec3 sunDir = normalize(uSunDir);
     float sunDot = max(dot(dir, sunDir), 0.0);
-    float wideHalo = pow(sunDot, 5.0) * (0.42 - uStormFactor * 0.22);
-    float tightHalo = pow(sunDot, 28.0) * (0.45 - uStormFactor * 0.25);
-    float sunCore = smoothstep(0.9972, 0.9993, sunDot) * (1.35 - uStormFactor * 0.9);
-    sky += uGlowColor * (wideHalo + tightHalo) + vec3(1.0, 0.97, 0.88) * sunCore;
+    float mieWide = pow(sunDot, 4.5) * (0.48 - uStormFactor * 0.24);
+    float mieTight = pow(sunDot, 26.0) * (0.55 - uStormFactor * 0.30);
+    float sunDisk = smoothstep(0.9978, 0.9994, sunDot) * (1.45 - uStormFactor * 1.05);
+    sky += uGlowColor * (mieWide + mieTight) + vec3(1.0, 0.97, 0.88) * sunDisk;
 
-    // Soft sunlit high-altitude cirrus veil
-    if (dir.y > 0.02) {
-      vec2 cloudUv = dir.xz / (dir.y + 0.28) * 1.35 + vec2(uTime * 0.006, -uTime * 0.003);
-      float c1 = fbm(cloudUv);
-      float c2 = fbm(cloudUv * 2.4 - vec2(uTime * 0.01, 0.0));
-      float cloudMask = smoothstep(0.49 - uStormFactor * 0.16, 0.80, c1 * 0.68 + c2 * 0.32);
-      float fadeHorizon = smoothstep(0.02, 0.20, dir.y);
-      vec3 cloudBase = mix(vec3(1.0, 0.96, 0.91), vec3(0.68, 0.77, 0.86), uStormFactor);
-      vec3 cloudLit = mix(cloudBase * 0.86, cloudBase + uGlowColor * 0.26, pow(sunDot, 2.2));
-      sky = mix(sky, cloudLit, cloudMask * fadeHorizon * (0.44 + uStormFactor * 0.38));
+    // Layered volumetric sky clouds (high cirrus + sunlit mid-deck cumulus with silver lining)
+    if (dir.y > 0.015) {
+      vec2 uv = dir.xz / (dir.y + 0.22) * 1.15 + vec2(uTime * 0.005, -uTime * 0.0025);
+      float base = fbm(uv);
+      float detail = fbm(uv * 2.6 - vec2(uTime * 0.009, 0.0));
+      float shape = base * 0.70 + detail * 0.30;
+      float density = smoothstep(0.46 - uStormFactor * 0.17, 0.78, shape);
+      float horizonFade = smoothstep(0.015, 0.16, dir.y);
+
+      // Sun-facing edge thickness for realistic lit cloud undersides & silver-gold rims
+      float sunOffset = fbm(uv + sunDir.xz * 0.16);
+      float rim = clamp((base - sunOffset) * 2.4 + 0.5, 0.0, 1.0);
+
+      vec3 cloudDark = mix(vec3(0.55, 0.52, 0.64), vec3(0.24, 0.31, 0.40), uStormFactor);
+      vec3 cloudBright = mix(vec3(1.0, 0.94, 0.85), vec3(0.68, 0.77, 0.86), uStormFactor);
+      vec3 cloudCol = mix(cloudDark, cloudBright, clamp(rim * 0.72 + pow(sunDot, 2.0) * 0.45, 0.0, 1.0));
+      cloudCol += uGlowColor * pow(sunDot, 5.0) * (0.45 - uStormFactor * 0.25);
+
+      sky = mix(sky, cloudCol, density * horizonFade * (0.68 + uStormFactor * 0.24));
     }
 
-    // Soft atmospheric sea haze band
-    float mistBand = exp(-abs(dir.y) * 22.0);
-    sky = mix(sky, uHorizonColor, mistBand * 0.45);
+    // Warm atmospheric sea-level haze belt
+    float haze = exp(-abs(dir.y) * 20.0);
+    sky = mix(sky, uHorizonColor, haze * 0.48);
 
     gl_FragColor = vec4(sky, 1.0);
   }
 `;
 
-const CLOUD_VERTEX_SHADER = /* glsl */ `
-  varying vec3 vNormal;
-  varying vec3 vWorldPos;
-  void main() {
-    vNormal = normalize(mat3(modelMatrix) * normal);
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    vWorldPos = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
+/**
+ * Generates a soft feathered volumetric cumulus puff canvas texture (zero geometric polygon edges!).
+ */
+function createCloudPuffTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  const puffs = [
+    { x: 128, y: 126, r: 84, a: 0.46, top: '#ffffff', bot: '#d4dce8' },
+    { x: 86, y: 142, r: 64, a: 0.42, top: '#fffaf2', bot: '#c5cfe0' },
+    { x: 174, y: 142, r: 62, a: 0.42, top: '#fffaf2', bot: '#c5cfe0' },
+    { x: 108, y: 104, r: 66, a: 0.48, top: '#ffffff', bot: '#e0e6f0' },
+    { x: 156, y: 112, r: 58, a: 0.44, top: '#ffffff', bot: '#d8e0ec' },
+    { x: 128, y: 150, r: 70, a: 0.34, top: '#eef2f8', bot: '#a8b4c9' },
+  ];
+
+  for (const p of puffs) {
+    const g = ctx.createRadialGradient(p.x, p.y - p.r * 0.25, p.r * 0.08, p.x, p.y, p.r);
+    g.addColorStop(0, p.top);
+    g.addColorStop(0.55, p.bot);
+    g.addColorStop(1, 'rgba(210, 220, 235, 0)');
+    ctx.globalAlpha = p.a;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
   }
-`;
+  ctx.globalAlpha = 1;
 
-const CLOUD_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uTopColor;
-  uniform vec3 uShadowColor;
-  uniform vec3 uSunDir;
-  uniform vec3 uFogColor;
-  uniform float uFogDensity;
-
-  varying vec3 vNormal;
-  varying vec3 vWorldPos;
-
-  void main() {
-    float ndl = dot(normalize(vNormal), normalize(uSunDir)) * 0.5 + 0.5;
-    float upBias = normalize(vNormal).y * 0.5 + 0.5;
-    float light = clamp(ndl * 0.55 + upBias * 0.45, 0.0, 1.0);
-    vec3 col = mix(uShadowColor, uTopColor, smoothstep(0.18, 0.88, light));
-
-    float dist = length(cameraPosition - vWorldPos);
-    float fog = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
-    col = mix(col, uFogColor, clamp(fog, 0.0, 0.92));
-
-    gl_FragColor = vec4(col, 0.92);
-  }
-`;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 /**
- * Builds stylized sunlit volumetric 3D cloud banks with soft warm tops and lavender-slate undersides.
+ * Builds soft feathered 3D volumetric cloud sprite banks that drift gently across the archipelago sky.
  */
 export function buildCloudDeck() {
   const group = new THREE.Group();
   group.name = 'VolumetricCloudDeck';
 
-  const puffGeo = new THREE.IcosahedronGeometry(1, 2);
-  const uniforms = {
-    uTopColor: { value: new THREE.Color(0xfff4e6) },
-    uShadowColor: { value: new THREE.Color(0x9ca4bd) },
-    uSunDir: { value: new THREE.Vector3(0.76, 0.24, -0.60).normalize() },
-    uFogColor: { value: new THREE.Color(0xe5b78c) },
-    uFogDensity: { value: 0.00022 },
-  };
-  const cloudMat = new THREE.ShaderMaterial({
-    vertexShader: CLOUD_VERTEX_SHADER,
-    fragmentShader: CLOUD_FRAGMENT_SHADER,
-    uniforms,
+  const puffTex = createCloudPuffTexture();
+  const spriteMat = new THREE.SpriteMaterial({
+    map: puffTex,
+    color: 0xffeedb,
     transparent: true,
-    depthWrite: true,
+    opacity: 0.76,
+    depthWrite: false,
+    fog: true,
   });
 
   const clusters = [
-    { x: 540, y: 315, z: -280, s: 1.4 },
-    { x: 1180, y: 390, z: -620, s: 1.75 },
-    { x: -340, y: 325, z: -560, s: 1.35 },
-    { x: -860, y: 350, z: 360, s: 1.45 },
-    { x: 760, y: 330, z: 620, s: 1.4 },
-    { x: 1520, y: 360, z: 220, s: 1.55 },
-    { x: -120, y: 410, z: -1220, s: 1.85 },
-    { x: -640, y: 370, z: -1580, s: 1.8 },
-    { x: 520, y: 385, z: -1620, s: 1.75 },
-    { x: -1350, y: 360, z: -720, s: 1.55 },
-    { x: 240, y: 370, z: 980, s: 1.5 },
-    { x: -1150, y: 340, z: 1020, s: 1.45 },
-    { x: 1180, y: 410, z: 1280, s: 1.6 },
-    { x: -180, y: 450, z: 360, s: 1.3 },
+    { x: 520, y: 315, z: -290, s: 1.55 },
+    { x: 1180, y: 395, z: -610, s: 1.85 },
+    { x: -340, y: 310, z: -580, s: 1.45 },
+    { x: -860, y: 350, z: 360, s: 1.5 },
+    { x: 760, y: 335, z: 640, s: 1.45 },
+    { x: 1520, y: 365, z: 220, s: 1.65 },
+    { x: -110, y: 405, z: -1240, s: 1.95 },
+    { x: -640, y: 365, z: -1580, s: 1.85 },
+    { x: 520, y: 380, z: -1620, s: 1.8 },
+    { x: -1350, y: 360, z: -720, s: 1.6 },
+    { x: 240, y: 375, z: 980, s: 1.5 },
+    { x: -1150, y: 340, z: 1020, s: 1.5 },
+    { x: 1180, y: 405, z: 1280, s: 1.65 },
+    { x: -160, y: 445, z: 360, s: 1.35 },
   ];
 
   let seed = 1337;
@@ -166,25 +172,19 @@ export function buildCloudDeck() {
   };
 
   for (const c of clusters) {
-    const cluster = new THREE.Group();
-    cluster.position.set(c.x, c.y, c.z);
-    for (let i = 0; i < 7; i++) {
-      const puff = new THREE.Mesh(puffGeo, cloudMat);
-      const ang = (i / 7) * Math.PI * 2 + rand() * 0.4;
-      const rad = i === 0 ? 0 : (40 + rand() * 42) * c.s;
-      puff.position.set(
-        Math.cos(ang) * rad,
-        (i === 0 ? 12 : (rand() - 0.35) * 16) * c.s,
-        Math.sin(ang) * rad * 0.68,
-      );
-      puff.scale.set((54 + rand() * 38) * c.s, (18 + rand() * 14) * c.s, (42 + rand() * 30) * c.s);
-      cluster.add(puff);
+    const bank = new THREE.Group();
+    bank.position.set(c.x, c.y, c.z);
+    for (let i = 0; i < 4; i++) {
+      const sp = new THREE.Sprite(spriteMat);
+      sp.position.set((i - 1.5) * 62 * c.s, (rand() - 0.35) * 18 * c.s, (rand() - 0.5) * 44 * c.s);
+      sp.scale.set((175 + rand() * 85) * c.s, (82 + rand() * 34) * c.s, 1);
+      bank.add(sp);
     }
-    cluster.userData.driftSpeed = 1.1 + rand() * 1.3;
-    group.add(cluster);
+    bank.userData.driftSpeed = 1.0 + rand() * 1.2;
+    group.add(bank);
   }
 
-  return { group, uniforms };
+  return { group, material: spriteMat };
 }
 
 function buildRainSystem() {
@@ -203,12 +203,7 @@ function buildRainSystem() {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const mat = new THREE.LineBasicMaterial({
-    color: 0xd6ecff,
-    transparent: true,
-    opacity: 0.32,
-    depthWrite: false,
-  });
+  const mat = new THREE.LineBasicMaterial({ color: 0xd6ecff, transparent: true, opacity: 0.30, depthWrite: false });
   const lines = new THREE.LineSegments(geo, mat);
   lines.name = 'StormRainStreaks';
   lines.frustumCulled = false;
@@ -217,34 +212,34 @@ function buildRainSystem() {
 }
 
 /**
- * Creates the full atmospheric sky dome, sun + fill + hemisphere lighting, fog, sunlit cloud deck, and storm rain.
+ * Creates the full atmospheric sky dome, 3-point sunlit lighting rig, fog, volumetric cloud banks, and storm rain.
  */
 export function createAtmosphericSky(scene) {
   const skyUniforms = {
-    uZenithColor: { value: new THREE.Color('#1a5fa8') },
-    uMidSkyColor: { value: new THREE.Color('#4d94cf') },
+    uZenithColor: { value: new THREE.Color('#16549c') },
+    uMidSkyColor: { value: new THREE.Color('#4a8ec9') },
     uHorizonColor: { value: new THREE.Color('#f7be7e') },
-    uGlowColor: { value: new THREE.Color('#ff9248') },
+    uGlowColor: { value: new THREE.Color('#ff8e40') },
     uSunDir: { value: new THREE.Vector3(0.76, 0.24, -0.60).normalize() },
     uTime: { value: 0 },
     uStormFactor: { value: 0 },
   };
 
-  const skyGeo = new THREE.SphereGeometry(14000, 32, 20);
-  const skyMat = new THREE.ShaderMaterial({
-    vertexShader: SKY_VERTEX_SHADER,
-    fragmentShader: SKY_FRAGMENT_SHADER,
-    uniforms: skyUniforms,
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-  });
-
-  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+  const skyMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(14000, 32, 20),
+    new THREE.ShaderMaterial({
+      vertexShader: SKY_VERTEX_SHADER,
+      fragmentShader: SKY_FRAGMENT_SHADER,
+      uniforms: skyUniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
   skyMesh.name = 'AtmosphericSkyDome';
   scene.add(skyMesh);
 
-  const sunLight = new THREE.DirectionalLight(0xffd296, 2.85);
+  const sunLight = new THREE.DirectionalLight(0xffd296, 2.9);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 20;
@@ -258,11 +253,10 @@ export function createAtmosphericSky(scene) {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Crisp cool atmospheric rim/fill light so shaded aircraft & carrier surfaces stay sculptural and readable
-  const fillLight = new THREE.DirectionalLight(0x98c9f5, 0.85);
+  const fillLight = new THREE.DirectionalLight(0x98c9f5, 0.95);
   scene.add(fillLight);
 
-  const hemiLight = new THREE.HemisphereLight(0x94ccf5, 0x5c5b4f, 1.25);
+  const hemiLight = new THREE.HemisphereLight(0x98d0f7, 0x5c5c50, 1.3);
   scene.add(hemiLight);
 
   const clouds = buildCloudDeck();
@@ -271,7 +265,7 @@ export function createAtmosphericSky(scene) {
   const rain = buildRainSystem();
   scene.add(rain);
 
-  const fog = new THREE.FogExp2(0xe2b184, 0.00022);
+  const fog = new THREE.FogExp2(0xe2b388, 0.00020);
   scene.fog = fog;
 
   let activeBiome = null;
@@ -281,29 +275,26 @@ export function createAtmosphericSky(scene) {
     const isGolden = biome.id === 'golden';
     const isStorm = biome.id === 'storm';
 
-    skyUniforms.uZenithColor.value.set(isGolden ? '#195da3' : isStorm ? '#1b2f45' : '#1b2d61');
-    skyUniforms.uMidSkyColor.value.set(isGolden ? '#5394cc' : isStorm ? '#3f5a75' : '#585c94');
-    skyUniforms.uHorizonColor.value.set(isGolden ? '#f7bd81' : isStorm ? '#869fb5' : '#f29f85');
-    skyUniforms.uGlowColor.value.set(isGolden ? '#ff8f42' : isStorm ? '#e8b684' : '#ff7b5c');
+    skyUniforms.uZenithColor.value.set(isGolden ? '#16559c' : isStorm ? '#182b40' : '#1e356e');
+    skyUniforms.uMidSkyColor.value.set(isGolden ? '#4c90cc' : isStorm ? '#3c5873' : '#6b6da8');
+    skyUniforms.uHorizonColor.value.set(isGolden ? '#f7bd81' : isStorm ? '#869fb5' : '#ffab88');
+    skyUniforms.uGlowColor.value.set(isGolden ? '#ff8f42' : isStorm ? '#e8b684' : '#ff8c5a');
     skyUniforms.uSunDir.value.set(...biome.sunDirection).normalize();
     skyUniforms.uStormFactor.value = biome.rainIntensity;
 
     sunLight.color.setHex(biome.sunColor);
-    sunLight.intensity = biome.sunIntensity;
+    sunLight.intensity = isGolden ? 2.95 : isStorm ? 1.85 : 2.85;
+    fillLight.intensity = isStorm ? 0.9 : 1.05;
     hemiLight.color.setHex(biome.hemiSky);
     hemiLight.groundColor.setHex(biome.hemiGround);
-    hemiLight.intensity = isStorm ? 1.2 : 1.3;
+    hemiLight.intensity = isStorm ? 1.25 : 1.38;
 
-    const fogHex = isGolden ? 0xe0b085 : isStorm ? 0x6f869c : 0xb88692;
+    const fogHex = isGolden ? 0xe0b287 : isStorm ? 0x6f869c : 0xc7959e;
     fog.color.setHex(fogHex);
-    fog.density = isStorm ? 0.00038 : 0.00021;
+    fog.density = isStorm ? 0.00036 : 0.00019;
 
-    clouds.uniforms.uTopColor.value.setHex(isGolden ? 0xfff5e6 : isStorm ? 0xb5c9db : 0xffd9c4);
-    clouds.uniforms.uShadowColor.value.setHex(isGolden ? 0x9ca4bd : isStorm ? 0x4b5f75 : 0x6d628a);
-    clouds.uniforms.uSunDir.value.copy(skyUniforms.uSunDir.value);
-    clouds.uniforms.uFogColor.value.setHex(fogHex);
-    clouds.uniforms.uFogDensity.value = fog.density;
-
+    clouds.material.color.setHex(isGolden ? 0xfff0db : isStorm ? 0xa3b7c9 : 0xffd5bd);
+    clouds.material.opacity = isStorm ? 0.84 : 0.72;
     rain.visible = biome.rainIntensity > 0.1;
   }
 
@@ -316,13 +307,13 @@ export function createAtmosphericSky(scene) {
       sunLight.target.position.copy(focusPos);
       sunLight.target.updateMatrixWorld();
 
-      fillLight.position.copy(focusPos).addScaledVector(skyUniforms.uSunDir.value, -700);
-      fillLight.position.y += 450;
+      fillLight.position.copy(focusPos).addScaledVector(skyUniforms.uSunDir.value, -650);
+      fillLight.position.y += 460;
     }
 
-    for (const cluster of clouds.group.children) {
-      cluster.position.x += cluster.userData.driftSpeed * dt;
-      if (cluster.position.x > 2600) cluster.position.x = -2600;
+    for (const bank of clouds.group.children) {
+      bank.position.x += bank.userData.driftSpeed * dt;
+      if (bank.position.x > 2600) bank.position.x = -2600;
     }
 
     if (rain.visible) {
@@ -357,8 +348,6 @@ export function createAtmosphericSky(scene) {
     clouds: clouds.group,
     applyBiome,
     updateWeatherParticles,
-    getSunDirection() {
-      return skyUniforms.uSunDir.value;
-    },
+    getSunDirection: () => skyUniforms.uSunDir.value,
   };
 }

@@ -101,6 +101,14 @@ export function createFlightEffects(scene) {
     }
   }
 
+  function emitWireSparks(position, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const p = position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, -1.35, 2.2 + i * 0.25));
+      const v = new THREE.Vector3((Math.random() - 0.5) * 3, 1.2 + Math.random() * 2.2, 4 + Math.random() * 4);
+      spawnPuff(p, v, i % 2 === 0 ? 0xffc94d : 0xff7722, 0.16, 0.15, 0.9, 0.95);
+    }
+  }
+
   function emitCrashDebris(position) {
     for (let i = 0; i < 26; i++) {
       const isFire = i < 12;
@@ -260,6 +268,7 @@ export function createFlightEffects(scene) {
   return {
     emitTouchdownSmoke,
     emitRingBurst,
+    emitWireSparks,
     emitCrashDebris,
     spawnSupplyCrate,
     seedWingtipTrails,
