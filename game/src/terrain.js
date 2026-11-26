@@ -119,7 +119,7 @@ export function sampleTerrainHeight(x, z) {
     h = h * (1 - sink) - 24 * sink;
   }
 
-  // Flatten graded runway plateaus cleanly into terrain
+  // Flatten graded runway plateaus and clear approach valleys cleanly into terrain
   for (const rwy of RUNWAYS) {
     if (rwy.type === 'carrier') continue;
     const dx = Math.abs(x - rwy.centerX);
@@ -131,6 +131,16 @@ export function sampleTerrainHeight(x, z) {
     const blend = fx * fz;
     if (blend > 0.001) {
       h = h * (1 - blend) + rwy.elevation * blend;
+    }
+
+    // Carve an unobstructed approach valley on both ends of high-altitude mountain strips
+    if (rwy.type === 'mountain') {
+      const appFx = 1 - smoothstep(halfLen + 260, halfLen + 520, dx);
+      const appFz = 1 - smoothstep(halfWid + 35, halfWid + 145, dz);
+      const appMask = appFx * appFz;
+      if (appMask > 0.001 && h > rwy.elevation) {
+        h = h * (1 - appMask * 0.92) + (rwy.elevation - 18) * (appMask * 0.92);
+      }
     }
   }
 

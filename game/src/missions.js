@@ -6,17 +6,33 @@ import { RUNWAYS, UNITS } from './config.js';
 import { sampleTerrainHeight } from './terrain.js';
 
 /**
- * Builds the 8 glowing 3D flight rings for Sortie 1 (Caldera Ring Run), threading the sea arch and lining up RWY 09.
+ * Computes shortest distance between a 3D point and line segment AB to prevent high-speed ring tunneling.
+ */
+function pointToSegmentDistance(point, segA, segB) {
+  const abX = segB.x - segA.x;
+  const abY = segB.y - segA.y;
+  const abZ = segB.z - segA.z;
+  const lenSq = abX * abX + abY * abY + abZ * abZ;
+  if (lenSq < 1e-6) return point.distanceTo(segB);
+  const t = Math.max(0, Math.min(1, ((point.x - segA.x) * abX + (point.y - segA.y) * abY + (point.z - segA.z) * abZ) / lenSq));
+  const cx = segA.x + abX * t;
+  const cy = segA.y + abY * t;
+  const cz = segA.z + abZ * t;
+  return Math.hypot(point.x - cx, point.y - cy, point.z - cz);
+}
+
+/**
+ * Builds the 8 glowing 3D flight rings for Sortie 1 (Caldera Ring Run), verified clear over terrain & ocean.
  */
 export function buildSortieRings() {
   const coords = [
-    { x: -620, y: 120, z: 32, yaw: Math.PI / 2, label: 'GATE 1 · APPROACH' },
-    { x: -120, y: 108, z: 4, yaw: Math.PI / 2, label: 'GATE 2 · RUNWAY FLYOVER' },
-    { x: 260, y: 94, z: -72, yaw: 1.15, label: 'GATE 3 · COASTAL BANK' },
-    { x: 610, y: 54, z: -255, yaw: 0.38, label: 'GATE 4 · BASALT SEA ARCH' },
-    { x: 860, y: 162, z: -480, yaw: -0.35, label: 'GATE 5 · CALDERA RIM' },
-    { x: 520, y: 150, z: -610, yaw: -1.45, label: 'GATE 6 · NORTH RIDGE' },
-    { x: -380, y: 112, z: -320, yaw: -2.45, label: 'GATE 7 · BASE TURN' },
+    { x: -620, y: 118, z: 32, yaw: Math.PI / 2, label: 'GATE 1 · BAY APPROACH' },
+    { x: -120, y: 98, z: 4, yaw: Math.PI / 2, label: 'GATE 2 · RUNWAY FLYOVER' },
+    { x: 350, y: 98, z: 165, yaw: 1.25, label: 'GATE 3 · COASTAL BANK' },
+    { x: 810, y: 52, z: 250, yaw: 0.42, label: 'GATE 4 · BASALT SEA ARCH' },
+    { x: 940, y: 295, z: -480, yaw: 0.12, label: 'GATE 5 · CALDERA CRATER RIM' },
+    { x: 360, y: 205, z: -690, yaw: -1.35, label: 'GATE 6 · NORTH CHANNEL' },
+    { x: -320, y: 118, z: -340, yaw: -2.35, label: 'GATE 7 · BASE TURN' },
     { x: -490, y: 58, z: 0, yaw: Math.PI / 2, label: 'GATE 8 · FINAL APPROACH RWY 09' },
   ];
 
@@ -24,12 +40,13 @@ export function buildSortieRings() {
   group.name = 'SortieRings';
   const items = [];
 
-  const outerGeo = new THREE.TorusGeometry(24, 1.45, 12, 36);
-  const innerGeo = new THREE.TorusGeometry(20.5, 0.45, 8, 36);
+  const outerGeo = new THREE.TorusGeometry(25, 1.45, 12, 36);
+  const innerGeo = new THREE.TorusGeometry(21.5, 0.45, 8, 36);
 
   coords.forEach((c, idx) => {
+    const safeY = Math.max(c.y, sampleTerrainHeight(c.x, c.z) + 46);
     const ringGroup = new THREE.Group();
-    ringGroup.position.set(c.x, c.y, c.z);
+    ringGroup.position.set(c.x, safeY, c.z);
     ringGroup.rotation.y = c.yaw;
 
     const outerMat = new THREE.MeshStandardMaterial({
@@ -56,7 +73,7 @@ export function buildSortieRings() {
     for (let k = 0; k < 4; k++) {
       const ang = (k * Math.PI) / 2;
       const fin = new THREE.Mesh(finGeo, innerMat);
-      fin.position.set(Math.cos(ang) * 28.5, Math.sin(ang) * 28.5, 0);
+      fin.position.set(Math.cos(ang) * 29.5, Math.sin(ang) * 29.5, 0);
       fin.rotation.z = ang + Math.PI / 2;
       ringGroup.add(fin);
     }
@@ -64,8 +81,8 @@ export function buildSortieRings() {
     group.add(ringGroup);
     items.push({
       id: idx,
-      position: new THREE.Vector3(c.x, c.y, c.z),
-      radius: 28,
+      position: new THREE.Vector3(c.x, safeY, c.z),
+      radius: 36,
       label: c.label,
       cleared: false,
       mesh: ringGroup,
@@ -78,13 +95,13 @@ export function buildSortieRings() {
 }
 
 /**
- * Builds the 3 Alpine canyon flare drop zones + guidance rings for Sortie 2 (Alpine Storm Relief).
+ * Builds the 3 Alpine canyon flare drop zones + guidance rings along real fjord valley shorelines.
  */
 export function buildDropZones() {
   const spots = [
-    { x: -640, z: -1360, label: 'OUTPOST ALPHA · WEST FJORD' },
-    { x: -160, z: -1520, label: 'OUTPOST BRAVO · GLACIER CAMP' },
-    { x: 390, z: -1460, label: 'OUTPOST CHARLIE · EAST RIDGE' },
+    { x: -700, z: -1480, label: 'OUTPOST ALPHA · WEST FJORD' },
+    { x: -160, z: -1540, label: 'OUTPOST BRAVO · GLACIER CAMP' },
+    { x: 180, z: -1540, label: 'OUTPOST CHARLIE · EAST RIDGE' },
   ];
 
   const group = new THREE.Group();
@@ -199,6 +216,7 @@ export function createMissionController(scene, effects) {
   let dropZones = [];
   let drones = [];
   let currentRingIdx = 0;
+  let prevAircraftPos = null;
 
   const progress = {
     completedObjectives: 0,
@@ -226,6 +244,7 @@ export function createMissionController(scene, effects) {
     dropZones = [];
     drones = [];
     currentRingIdx = 0;
+    prevAircraftPos = null;
   }
 
   function loadSortie(sortie) {
@@ -390,13 +409,14 @@ export function createMissionController(scene, effects) {
 
       if (currentRingIdx < rings.length) {
         const activeRing = rings[currentRingIdx];
-        const dist = aircraftState.position.distanceTo(activeRing.position);
-        if (dist < activeRing.radius + 4) {
+        const segStart = prevAircraftPos ?? aircraftState.position;
+        const dist = pointToSegmentDistance(activeRing.position, segStart, aircraftState.position);
+        if (dist < activeRing.radius) {
           activeRing.cleared = true;
           activeRing.mesh.visible = false;
           currentRingIdx++;
           progress.completedObjectives++;
-          const precisionBonus = dist < 12 ? 400 : 150;
+          const precisionBonus = dist < 14 ? 400 : 150;
           const pts = (1000 + precisionBonus) * progress.combo;
           progress.score += pts;
           progress.combo = Math.min(4, progress.combo + 1);
@@ -407,16 +427,34 @@ export function createMissionController(scene, effects) {
       }
     }
 
-    // 2. Update Alpine drop zones
+    // 2. Update Alpine drop zones (both manual SPACE drop AND automatic drop when flying cleanly through the amber canyon ring)
     if (dropZones.length > 0) {
+      const segStart = prevAircraftPos ?? aircraftState.position;
       for (const z of dropZones) {
         if (!z.completed) {
           z.beaconMat.opacity = 0.28 + Math.sin(timeSec * 5 + z.id) * 0.1;
+          const ringDist = pointToSegmentDistance(z.position, segStart, aircraftState.position);
+          if (ringDist < 34) {
+            effects.spawnSupplyCrate(aircraftState.position, aircraftState.velocity);
+            z.completed = true;
+            z.beaconMat.color.setHex(0x45ff90);
+            z.ringMat.color.setHex(0x45ff90);
+            z.guideMat.color.setHex(0x45ff90);
+            progress.completedObjectives++;
+            const speedBonus = aircraftState.airspeedMps < 72 ? 500 : 250;
+            progress.score += 1400 + speedBonus;
+            effects.emitRingBurst(z.position, 0x52f29c);
+            callbacks.onObjectiveHit?.(`SUPPLY DELIVERED · ${z.label} (+${1400 + speedBonus})`);
+            refreshWaypoint();
+          }
         } else {
           z.beaconMat.opacity = 0.12;
         }
       }
     }
+
+    if (!prevAircraftPos) prevAircraftPos = aircraftState.position.clone();
+    else prevAircraftPos.copy(aircraftState.position);
 
     // 3. Update Recon Drones
     progress.activeLockProgress = 0;

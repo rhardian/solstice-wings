@@ -415,31 +415,31 @@ export function buildAircraftCarrier(rwy, animatedList) {
 }
 
 /**
- * Builds the iconic volcanic basalt Sea Arch east of Solstice Island that pilots can fly straight through.
+ * Builds the iconic volcanic basalt Sea Arch in open turquoise ocean southeast of Solstice Island for fly-throughs.
  */
 export function buildStoneArch() {
   const group = new THREE.Group();
   group.name = 'BasaltSeaArch';
-  group.position.set(610, 0, -255);
-  group.rotation.y = 0.38;
+  group.position.set(810, 0, 250);
+  group.rotation.y = 0.42;
 
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x4d4b52, roughness: 0.92, flatShading: true });
   const mossMat = new THREE.MeshStandardMaterial({ color: 0x4a7545, roughness: 0.88, flatShading: true });
 
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(62, 14, 9, 18, Math.PI), rockMat);
-  arch.position.y = 10;
-  arch.scale.set(1.05, 1.12, 1.35);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(66, 13, 9, 18, Math.PI), rockMat);
+  arch.position.y = 6;
+  arch.scale.set(1.08, 1.12, 1.32);
   arch.castShadow = true;
   arch.receiveShadow = true;
   group.add(arch);
 
-  const leftPillar = new THREE.Mesh(new THREE.CylinderGeometry(15, 24, 42, 8), rockMat);
-  leftPillar.position.set(-64, 12, 0);
-  const rightPillar = new THREE.Mesh(new THREE.CylinderGeometry(16, 26, 44, 8), rockMat);
-  rightPillar.position.set(64, 12, 0);
+  const leftPillar = new THREE.Mesh(new THREE.CylinderGeometry(14, 24, 38, 8), rockMat);
+  leftPillar.position.set(-70, 8, 0);
+  const rightPillar = new THREE.Mesh(new THREE.CylinderGeometry(15, 25, 40, 8), rockMat);
+  rightPillar.position.set(70, 8, 0);
   const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(18, 1), mossMat);
   crown.scale.set(2.2, 0.55, 1.1);
-  crown.position.set(0, 84, 0);
+  crown.position.set(0, 82, 0);
 
   group.add(leftPillar, rightPillar, crown);
   return group;
