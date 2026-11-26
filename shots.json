@@ -1,0 +1,6 @@
+[
+  { "name": "1-caldera-chase-approach.jpg", "query": "?shot=chase-approach&seed=42" },
+  { "name": "2-cockpit-runway-final.jpg", "query": "?shot=cockpit-final&seed=42" },
+  { "name": "3-alpine-storm-sortie.jpg", "query": "?shot=alpine-storm&seed=42" },
+  { "name": "4-carrier-touchdown-debrief.jpg", "query": "?shot=carrier-touchdown&seed=42" }
+]
