@@ -1,5 +1,4 @@
 // Deterministic ?shot= showcase presets for real-browser verification and capture.
-// Each preset initializes a genuine playable sortie state with synced telemetry and crisp 3D composition.
 
 import * as THREE from 'three';
 import { AIRCRAFT_SPEC, AIRFRAMES, RUNWAYS, SORTIES, UNITS } from './config.js';
@@ -25,33 +24,31 @@ export function applyShotPreset(shotName, engine) {
   if (!shotName) return false;
 
   if (shotName === 'chase-approach') {
-    // Shot 1 (Hero Cover): Golden-hour 3/4 rear chase framing Kestrel Mk-IV cleanly left of Gate 8,
-    // with Runway 09, PAPI lights, Basalt Sea Arch, Caldera smoke plume, Harbor sailboats & CVN-42 ahead
+    // Shot 1 (Hero Cover): Golden-hour chase view framing chined Kestrel Mk-V, Gate 8, Solstice RWY 09, Sea Arch, Caldera & CVN-42
     engine.startSortie(SORTIES[0], { skipBriefing: true, airframe: AIRFRAMES[0] });
     const st = engine.getAircraftState();
     engine.mission.setProgressSnapshot(7, 9450);
 
     st.position.set(-768, 91, 44);
-    st.airspeedMps = 76; st.throttle = 0.78;
+    st.airspeedMps = 78; st.throttle = 0.84;
     st.gearDown = false; st.gearDeploy = 0; st.flapIndex = 1;
     st.fuelRatio = 0.78; st.fuelKg = AIRCRAFT_SPEC.FUEL_CAPACITY_KG * 0.78;
-    st.hull = 96; st.aileronDeflect = -0.34;
+    st.hull = 96; st.aileronDeflect = -0.34; st.gForce = 1.6;
     const fwd = setAttitudeAndSyncTelemetry(st, 82, -3.6, -15);
 
     engine.aircraftModel.updateAircraftAnimations(st, 0.1, 4.2, false, engine.mission.progress);
     engine.effects.seedWingtipTrails(engine.aircraftModel, fwd);
-    // Clean separation: aircraft sits lower-left while Gate 8 frames Runway 09, PAPI, Sea Arch, Caldera & CVN-42 cleanly above the starboard wing
     engine.cameraRig.setStaticCinemaView(new THREE.Vector3(-791.5, 98.8, 53.5), new THREE.Vector3(-410, 48, -14), 56);
     return true;
   }
 
   if (shotName === 'cockpit-final') {
-    // Shot 2: Inside the backlit 3D mechanical cockpit on final glideslope to tree-free Solstice RWY 09
+    // Shot 2: Contoured 3D fighter cockpit on short final to Solstice RWY 09 with ALS lead-in lights, PAPI & Moving-Map MFD
     engine.startSortie(SORTIES[0], { skipBriefing: true, airframe: AIRFRAMES[0] });
     const st = engine.getAircraftState();
     engine.mission.setProgressSnapshot(8, 11850);
 
-    st.position.set(-465, 44, 0);
+    st.position.set(-430, 42.5, 0);
     st.airspeedMps = 45; st.throttle = 0.46;
     st.gearDown = true; st.gearDeploy = 1.0; st.flapIndex = 2;
     st.fuelRatio = 0.69; st.fuelKg = AIRCRAFT_SPEC.FUEL_CAPACITY_KG * 0.69;
@@ -65,34 +62,43 @@ export function applyShotPreset(shotName, engine) {
   }
 
   if (shotName === 'alpine-storm') {
-    // Shot 3: Alpine Storm Relief — Albatross C-12 banking through striated fjord toward Outpost Bravo flare smoke & descending crate
+    // Shot 3: High-G Fjord Rogue Intercept — Shearwater F-9 firing HDR cannon tracers & IR missile at locked drone in sunlit snow fjord!
     engine.startSortie(SORTIES[1], { skipBriefing: true, airframe: AIRFRAMES[1] });
     const st = engine.getAircraftState();
-    engine.mission.setProgressSnapshot(1, 3750);
+    engine.mission.setProgressSnapshot(1, 5400);
 
-    const ax = -450; const az = -1580;
+    const ax = -450; const az = -1575;
     const floorY = Math.max(0, sampleTerrainHeight(ax, az));
-    st.position.set(ax, floorY + 96, az);
-    st.airspeedMps = 62; st.throttle = 0.64; st.airbrake = 0.92; st.flapIndex = 1;
+    st.position.set(ax, floorY + 98, az);
+    st.airspeedMps = 96; st.throttle = 0.90; st.flapIndex = 0;
     st.gearDown = false; st.gearDeploy = 0;
-    st.fuelRatio = 0.36; st.fuelKg = AIRFRAMES[1].fuelCapacityKg * 0.36;
-    st.lowFuel = true; st.hull = 72; st.aileronDeflect = 0.44;
-    const fwd = setAttitudeAndSyncTelemetry(st, 78, -3.5, 22, floorY);
+    st.fuelRatio = 0.42; st.fuelKg = AIRFRAMES[1].fuelCapacityKg * 0.42;
+    st.hull = 76; st.aileronDeflect = 0.52; st.gForce = 3.4;
+    const fwd = setAttitudeAndSyncTelemetry(st, 79, -2.5, 25, floorY);
+
+    // Position Viper-2 drone cleanly ahead in the glacier fjord corridor for crisp HUD lock-on & missile trail
+    const drones = engine.mission.getDrones();
+    const targetDrone = drones.find((d) => !d.tagged);
+    if (targetDrone) {
+      targetDrone.position.set(-225, floorY + 86, -1532);
+      targetDrone.mesh.position.copy(targetDrone.position);
+      engine.mission.progress.waypointPos.copy(targetDrone.position);
+      engine.mission.progress.waypointLabel = targetDrone.label;
+    }
 
     engine.cameraRig.setMode('chase');
     engine.aircraftModel.updateAircraftAnimations(st, 0.1, 12.4, false, engine.mission.progress);
     engine.effects.seedWingtipTrails(engine.aircraftModel, fwd);
-    engine.effects.spawnSupplyCrate(new THREE.Vector3(-230, floorY + 76, -1542), new THREE.Vector3(2, -4, 0));
-    for (let i = 0; i < 8; i++) engine.effects.updateWingtipTrails(st, engine.aircraftModel, 0.08);
-    engine.cameraRig.setStaticCinemaView(new THREE.Vector3(ax - 24.5, st.position.y + 6.6, az + 9.5), new THREE.Vector3(-160, floorY + 76, -1520), 58);
+    engine.weapons.seedCombatShowcase(st, targetDrone);
+    engine.cameraRig.setStaticCinemaView(new THREE.Vector3(ax - 23.5, st.position.y + 5.8, az + 9.2), new THREE.Vector3(-190, floorY + 82, -1525), 58);
     return true;
   }
 
   if (shotName === 'carrier-touchdown') {
-    // Shot 4: Dawn Patrol arrested touchdown on CVN-42 Tidebreaker with feathered tire smoke, additive wire sparks, taut wire & debrief
+    // Shot 4: Sunlit Dawn Carrier Arrested Touchdown on CVN-42 Tidebreaker with taut wire, feathered tire smoke, HDR sparks & Grade S debrief
     engine.startSortie(SORTIES[2], { skipBriefing: true, airframe: AIRFRAMES[0] });
     const st = engine.getAircraftState();
-    engine.mission.setProgressSnapshot(5, 14850);
+    engine.mission.setProgressSnapshot(5, 16250);
 
     const carrier = RUNWAYS.find((r) => r.id === 'cvn-42');
     st.position.set(carrier.centerX - 6.5, carrier.elevation + AIRCRAFT_SPEC.WHEEL_HEIGHT_M, carrier.centerZ + 44);
@@ -122,15 +128,15 @@ export function applyShotPreset(shotName, engine) {
     engine.ui.showDebriefPanel({
       won: true, grade: 'S', statusTag: 'SORTIE 03 · CVN-42 TIDEBREAKER',
       headline: 'ARRESTED LANDING',
-      summary: 'Caught #2 arresting wire on CVN-42 Tidebreaker at 54 KT (flare +2.0°). Full drone intercept sweep & disciplined fuel reserve.',
-      score: 14850,
+      summary: 'Caught #2 arresting wire on CVN-42 Tidebreaker at 54 KT (flare +2.0°). All 5 sea drones splashed with disciplined fuel reserve.',
+      score: 16250,
       metrics: [
         { label: 'SINK RATE', value: '-1.9 m/s (BUTTER)', tone: 'good' },
         { label: 'CENTERLINE', value: '97%', tone: 'good' },
         { label: 'FUEL LEFT', value: '44%', tone: 'good' },
         { label: 'HULL INTEGRITY', value: '92%', tone: 'good' },
-        { label: 'DRONES TAGGED', value: '5/5', tone: 'good' },
-        { label: 'FLIGHT TIME', value: '2:48', tone: '' },
+        { label: 'DRONES SPLASHED', value: '5/5', tone: 'good' },
+        { label: 'FLIGHT TIME', value: '2:42', tone: '' },
       ],
     });
     engine.freezeSimulation();

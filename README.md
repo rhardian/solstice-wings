@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-flight-game-20261126-0057/rhardian/solstice-wings/rank.svg)](https://make.fun/bounty/best-flight-game-20261126-0057/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
 [![reward](https://make.fun/badge/best-flight-game-20261126-0057/rhardian/solstice-wings/reward.svg)](https://make.fun/bounty/best-flight-game-20261126-0057?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
 
-Solstice Wings is an original offline 3D WebGL flight game built around 6-DOF aerodynamic energy flight, 3 playable airframes, 6 distinct sorties (including volcanic thermal climbs, alpine storm supply drops, carrier arresting-wire traps, and dead-stick flameout glides), a tactile 3D mechanical cockpit with live moving-map MFD, terrain-mapped tactical radar, and custom GLSL ocean & atmospheric sky shaders.
+Solstice Wings is an original offline 3D WebGL2 flight & carrier combat simulator built around 6-DOF aerodynamic energy flight, WebGL2 HDR Bloom & ACES tonemapping, 3 sculpted airframes (`Kestrel Mk-V`, `Shearwater F-9`, `Albatross C-12`), active rotary cannon & IR homing missiles, 6 distinct sorties (ring runs, fjord drone dogfights, sunlit CVN-42 carrier traps, alpine supply drops, volcanic thermal soaring, and dead-stick flameout glides), a contoured 3D fighter cockpit with Moving-Map MFD, and terrain-mapped tactical radar.
 
 ## Run it
 

@@ -1,42 +1,22 @@
-// Collimated aviation HUD & flown-looking instruments rendered on a high-DPI 2D canvas:
-// pitch ladder, velocity vector, dual-axis ILS GS+LOC, airspeed/altitude/heading tapes,
-// attitude ball, fuel/hull gauges, thermal lift cue, and terrain-mapped Tactical Nav Radar.
+// Collimated aviation & tactical HUD on a high-DPI 2D canvas: pitch ladder, velocity vector,
+// IR target-lock box & reticle, dual-axis ILS GS+LOC, SPD/ALT/HDG tapes, weapon bay status,
+// attitude ball, fuel/hull bars, and terrain-mapped Tactical Nav Radar with hostile drone blips.
 
 import { AIRCRAFT_SPEC, FLAP_MODES, RUNWAYS, UNITS, WORLD } from './config.js';
 import { sampleTerrainHeight } from './terrain.js';
 
 const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
-function headingCardinal(deg) {
-  return CARDINALS[Math.round(((deg % 360) / 45)) % 8];
-}
-
-function normalizeAngleDeg(deg) {
-  return ((deg + 180) % 360 + 360) % 360 - 180;
-}
-
-/**
- * Pre-renders an offscreen archipelago elevation silhouette map once at startup for the Tactical Nav Radar.
- */
 function buildRadarTerrainMap() {
-  const s = 128;
-  const c = document.createElement('canvas'); c.width = s; c.height = s;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(s, s);
+  const s = 128; const c = document.createElement('canvas'); c.width = c.height = s;
+  const ctx = c.getContext('2d'); const img = ctx.createImageData(s, s);
   for (let py = 0; py < s; py++) {
     for (let px = 0; px < s; px++) {
-      const wx = ((px / s) - 0.5) * WORLD.EXTENT;
-      const wz = ((py / s) - 0.5) * WORLD.EXTENT;
-      const h = sampleTerrainHeight(wx, wz);
+      const h = sampleTerrainHeight(((px / s) - 0.5) * WORLD.EXTENT, ((py / s) - 0.5) * WORLD.EXTENT);
       const idx = (py * s + px) * 4;
       if (h > 1.2) {
-        const elev = Math.min(1, h / 240);
-        img.data[idx] = Math.floor(24 + elev * 52);
-        img.data[idx + 1] = Math.floor(82 + elev * 78);
-        img.data[idx + 2] = Math.floor(72 + elev * 64);
-        img.data[idx + 3] = 175;
-      } else {
-        img.data[idx] = 8; img.data[idx + 1] = 24; img.data[idx + 2] = 38; img.data[idx + 3] = 0;
+        const e = Math.min(1, h / 240);
+        img.data[idx] = Math.floor(24 + e * 52); img.data[idx + 1] = Math.floor(86 + e * 78); img.data[idx + 2] = Math.floor(74 + e * 64); img.data[idx + 3] = 180;
       }
     }
   }
@@ -56,23 +36,49 @@ export function createHudRenderer(canvas) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function drawRoundedBox(x, y, w, h, r, fill, stroke) {
+  function box(x, y, w, h, r, fill, stroke) {
     ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.4; ctx.stroke(); }
   }
 
-  function drawCollimatedHud(state, mission, isCockpit) {
-    const cx = cssW * 0.5;
-    const cy = isCockpit ? cssH * 0.36 : cssH * 0.44;
-    const hudColor = state.stalling || state.overspeed ? '#ff555e' : '#58ff9c';
-    const hudDim = state.stalling || state.overspeed ? 'rgba(255,85,94,0.52)' : 'rgba(88,255,156,0.52)';
+  function drawTargetLockBox(camera, state, weaponHud, drones) {
+    for (const d of drones) {
+      if (d.tagged) continue;
+      const p = d.position.clone().project(camera);
+      if (p.z > 1) continue;
+      const sx = (p.x * 0.5 + 0.5) * cssW; const sy = (-p.y * 0.5 + 0.5) * cssH;
+      if (sx < 30 || sx > cssW - 30 || sy < 50 || sy > cssH - 50) continue;
 
+      const isLocked = weaponHud.lockedTarget === d && weaponHud.lockProgress >= 0.99;
+      const isSeeking = weaponHud.lockedTarget === d && !isLocked;
+      ctx.save();
+      ctx.strokeStyle = isLocked ? '#ff4757' : '#ffaa3b';
+      ctx.lineWidth = isLocked ? 2.4 : 1.6;
+      const sz = isLocked ? 22 : 17;
+      ctx.strokeRect(sx - sz, sy - sz, sz * 2, sz * 2);
+
+      if (isLocked || isSeeking) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, sz + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * weaponHud.lockProgress);
+        ctx.strokeStyle = isLocked ? '#ff4757' : '#58ff9c'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = isLocked ? '#ff5c6a' : '#ffba42';
+        ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+        ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 4;
+        const distM = Math.round(state.position.distanceTo(d.position));
+        ctx.fillText(isLocked ? `LOCKED · ${distM}M [MSL X]` : `SEEK ${Math.round(weaponHud.lockProgress * 100)}%`, sx, sy + sz + 20);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawCollimatedHud(state, mission, isCockpit) {
+    const cx = cssW * 0.5; const cy = isCockpit ? cssH * 0.36 : cssH * 0.44;
+    const hudColor = state.stalling || state.overspeed ? '#ff555e' : '#58ff9c';
     ctx.save();
     ctx.strokeStyle = hudColor; ctx.fillStyle = hudColor;
     ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 4;
 
-    // Clipped pitch ladder
     ctx.save();
     ctx.beginPath(); ctx.rect(cx - 170, cy - 135, 340, 270); ctx.clip();
     ctx.translate(cx, cy); ctx.rotate(-state.rollDeg * UNITS.DEG_TO_RAD);
@@ -91,8 +97,7 @@ export function createHudRenderer(canvas) {
     }
     ctx.restore();
 
-    // Bank angle arc & pointer
-    const arcR = 132; ctx.lineWidth = 1.4; ctx.strokeStyle = hudDim;
+    const arcR = 132; ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(88,255,156,0.52)';
     ctx.beginPath(); ctx.arc(cx, cy, arcR, -Math.PI * 0.72, -Math.PI * 0.28); ctx.stroke();
     for (const m of [-45, -30, -15, 0, 15, 30, 45]) {
       const a = -Math.PI / 2 + m * UNITS.DEG_TO_RAD; const len = m === 0 ? 10 : 6;
@@ -102,7 +107,6 @@ export function createHudRenderer(canvas) {
     const ra = -Math.PI / 2 - Math.max(-45, Math.min(45, state.rollDeg)) * UNITS.DEG_TO_RAD;
     ctx.fillStyle = '#ffaa3b'; ctx.beginPath(); ctx.arc(cx + Math.cos(ra) * (arcR - 4), cy + Math.sin(ra) * (arcR - 4), 4, 0, Math.PI * 2); ctx.fill();
 
-    // Aircraft bore-sight datum + Flight Path Velocity Vector
     ctx.strokeStyle = '#ffaa3b'; ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(cx - 24, cy); ctx.lineTo(cx - 8, cy); ctx.lineTo(cx - 8, cy + 7);
@@ -114,33 +118,29 @@ export function createHudRenderer(canvas) {
     ctx.moveTo(cx - 16, vvY); ctx.lineTo(cx - 6, vvY); ctx.moveTo(cx + 6, vvY); ctx.lineTo(cx + 16, vvY);
     ctx.moveTo(cx, vvY - 6); ctx.lineTo(cx, vvY - 12); ctx.stroke();
 
-    // Dual-axis ILS Glideslope (vertical) + Localizer (horizontal) guidance on runway final
     const rwy = mission.targetRunway;
     const distRwy = Math.hypot(rwy.centerX - state.position.x, rwy.centerZ - state.position.z);
     if (distRwy < 1400 && !state.onGround && (mission.objectivesDone || state.gearDown)) {
       const idealAlt = rwy.elevation + Math.tan(rwy.glideslopeDeg * UNITS.DEG_TO_RAD) * distRwy;
       const altErr = Math.max(-1, Math.min(1, (state.position.y - idealAlt) / 55));
       const gsX = cx + 166;
-      ctx.strokeStyle = 'rgba(77,230,255,0.65)'; ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(77,230,255,0.68)'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(gsX, cy - 54); ctx.lineTo(gsX, cy + 54); ctx.stroke();
       ctx.fillStyle = Math.abs(altErr) < 0.28 ? '#58ff9c' : '#ffaa3b';
       const dy = cy + altErr * 48;
       ctx.beginPath(); ctx.moveTo(gsX, dy - 6); ctx.lineTo(gsX + 6, dy); ctx.lineTo(gsX, dy + 6); ctx.lineTo(gsX - 6, dy); ctx.closePath(); ctx.fill();
       ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#4de6ff'; ctx.fillText('ILS GS', gsX, cy - 62);
 
-      // Localizer lateral deviation bar
       const rwyDirX = Math.sin(rwy.headingDeg * UNITS.DEG_TO_RAD);
       const rwyDirZ = -Math.cos(rwy.headingDeg * UNITS.DEG_TO_RAD);
-      const lateralErr = ((state.position.x - rwy.centerX) * -rwyDirZ + (state.position.z - rwy.centerZ) * rwyDirX) / 90;
-      const locErr = Math.max(-1, Math.min(1, lateralErr));
+      const locErr = Math.max(-1, Math.min(1, ((state.position.x - rwy.centerX) * -rwyDirZ + (state.position.z - rwy.centerZ) * rwyDirX) / 90));
       const locY = cy + 124;
-      ctx.strokeStyle = 'rgba(77,230,255,0.65)'; ctx.beginPath(); ctx.moveTo(cx - 56, locY); ctx.lineTo(cx + 56, locY); ctx.stroke();
+      ctx.strokeStyle = 'rgba(77,230,255,0.68)'; ctx.beginPath(); ctx.moveTo(cx - 56, locY); ctx.lineTo(cx + 56, locY); ctx.stroke();
       ctx.fillStyle = Math.abs(locErr) < 0.22 ? '#58ff9c' : '#ffaa3b';
       const lx = cx - locErr * 50;
       ctx.beginPath(); ctx.moveTo(lx, locY - 5); ctx.lineTo(lx + 5, locY); ctx.lineTo(lx, locY + 5); ctx.lineTo(lx - 5, locY); ctx.closePath(); ctx.fill();
     }
 
-    // Center warning or Caldera thermal lift cue
     let warnText = ''; let warnBg = 'rgba(170,22,34,0.86)'; let warnEdge = '#ff6b78';
     if (state.stalling) warnText = 'STALL — NOSE DOWN · ADD THROTTLE';
     else if (state.overspeed) warnText = 'OVERSPEED Vne — AIRBRAKE (B)';
@@ -150,7 +150,7 @@ export function createHudRenderer(canvas) {
     else if (state.thermalLiftMps > 1.2) { warnText = `CALDERA THERMAL UPDRAFT +${state.thermalLiftMps.toFixed(1)} M/S`; warnBg = 'rgba(14,74,64,0.82)'; warnEdge = '#52f29c'; }
 
     if (warnText) {
-      drawRoundedBox(cx - 195, cy + 146, 390, 28, 7, warnBg, warnEdge);
+      box(cx - 195, cy + 146, 390, 28, 7, warnBg, warnEdge);
       ctx.fillStyle = '#ffffff'; ctx.font = 'bold 12.5px monospace'; ctx.textAlign = 'center';
       ctx.fillText(warnText, cx, cy + 164);
     }
@@ -165,9 +165,8 @@ export function createHudRenderer(canvas) {
     const vsiFpm = Math.round(state.verticalSpeedMps * UNITS.MPS_TO_FPM);
     const hdg = Math.round(state.headingDeg);
 
-    // 1. TOP HEADING COMPASS TAPE
     const compW = 360; const compX = cx - compW * 0.5; const compY = 18;
-    drawRoundedBox(compX, compY, compW, 44, 10, 'rgba(8,17,29,0.76)', 'rgba(128,198,226,0.38)');
+    box(compX, compY, compW, 44, 10, 'rgba(8,17,29,0.78)', 'rgba(128,198,226,0.40)');
     ctx.save(); ctx.beginPath(); ctx.rect(compX + 8, compY + 2, compW - 16, 40); ctx.clip();
     const pxPerDegH = 3.2; const startDeg = Math.floor((state.headingDeg - 65) / 5) * 5;
     ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
@@ -182,18 +181,18 @@ export function createHudRenderer(canvas) {
       }
     }
     const wpBearing = ((Math.atan2(mission.waypointPos.x - state.position.x, -(mission.waypointPos.z - state.position.z)) * UNITS.RAD_TO_DEG) % 360 + 360) % 360;
-    const bugX = Math.max(compX + 16, Math.min(compX + compW - 16, cx + normalizeAngleDeg(wpBearing - state.headingDeg) * pxPerDegH));
+    const relB = ((wpBearing - state.headingDeg + 180) % 360 + 360) % 360 - 180;
+    const bugX = Math.max(compX + 16, Math.min(compX + compW - 16, cx + relB * pxPerDegH));
     ctx.fillStyle = mission.waypointType === 'runway' ? '#52f29c' : '#ffaa3b';
     ctx.beginPath(); ctx.moveTo(bugX, compY + 4); ctx.lineTo(bugX + 6, compY + 11); ctx.lineTo(bugX, compY + 18); ctx.lineTo(bugX - 6, compY + 11); ctx.closePath(); ctx.fill();
     ctx.restore();
 
-    drawRoundedBox(cx - 58, compY + 46, 116, 24, 6, 'rgba(8,18,31,0.90)', '#58ff9c');
+    box(cx - 58, compY + 46, 116, 24, 6, 'rgba(8,18,31,0.92)', '#58ff9c');
     ctx.fillStyle = '#58ff9c'; ctx.font = 'bold 14px monospace'; ctx.textAlign = 'center';
-    ctx.fillText(`HDG ${String(hdg).padStart(3, '0')}° ${headingCardinal(hdg)}`, cx, compY + 63);
+    ctx.fillText(`HDG ${String(hdg).padStart(3, '0')}° ${CARDINALS[Math.round(((hdg % 360) / 45)) % 8]}`, cx, compY + 63);
 
-    // 2. LEFT AIRSPEED TAPE + THROTTLE BAR
     const spdX = Math.max(24, cx - 320); const tapeY = cy - 110; const tapeH = 220;
-    drawRoundedBox(spdX, tapeY, 82, tapeH, 10, 'rgba(8,17,29,0.72)', 'rgba(128,198,226,0.34)');
+    box(spdX, tapeY, 82, tapeH, 10, 'rgba(8,17,29,0.74)', 'rgba(128,198,226,0.36)');
     ctx.save(); ctx.beginPath(); ctx.rect(spdX + 2, tapeY + 4, 78, tapeH - 8); ctx.clip();
     const minKt = Math.max(0, Math.floor((speedKt - 55) / 10) * 10);
     const stallKt = Math.round((state.flapIndex > 0 ? AIRCRAFT_SPEC.STALL_SPEED_FLAPS_MPS : AIRCRAFT_SPEC.STALL_SPEED_CLEAN_MPS) * UNITS.MPS_TO_KNOTS);
@@ -207,21 +206,20 @@ export function createHudRenderer(canvas) {
       if (maj) { ctx.fillStyle = k <= stallKt || k >= redKt ? '#ff6b74' : '#d2e8f5'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'right'; ctx.fillText(String(k), spdX + 58, y + 4); }
     }
     ctx.restore();
-    drawRoundedBox(spdX - 8, cy - 18, 92, 36, 7, 'rgba(7,17,29,0.94)', state.stalling ? '#ff555e' : '#4de6ff');
+    box(spdX - 8, cy - 18, 92, 36, 7, 'rgba(7,17,29,0.95)', state.stalling ? '#ff555e' : '#4de6ff');
     ctx.fillStyle = '#9ac6db'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'left'; ctx.fillText('SPD KT', spdX, cy - 5);
     ctx.fillStyle = state.stalling ? '#ff636e' : '#ffffff'; ctx.font = 'bold 19px monospace'; ctx.fillText(String(speedKt).padStart(3, ' '), spdX + 2, cy + 13);
 
     const thrX = spdX - 24;
-    drawRoundedBox(thrX, tapeY + 14, 14, tapeH - 28, 6, 'rgba(8,17,29,0.80)', 'rgba(154,210,232,0.32)');
+    box(thrX, tapeY + 14, 14, tapeH - 28, 6, 'rgba(8,17,29,0.82)', 'rgba(154,210,232,0.34)');
     const thrH = (tapeH - 32) * state.throttle;
     ctx.fillStyle = state.throttle > 0.85 ? '#4de6ff' : '#ff9c3b';
     ctx.fillRect(thrX + 2, tapeY + tapeH - 16 - thrH, 10, thrH);
     ctx.fillStyle = '#d4e9f5'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.fillText('THR', thrX + 7, tapeY + 8);
     ctx.fillStyle = state.throttle > 0.85 ? '#4de6ff' : '#ffaa3b'; ctx.fillText(`${Math.round(state.throttle * 100)}%`, thrX + 7, tapeY + tapeH + 10);
 
-    // 3. RIGHT ALTITUDE TAPE + AGL/VSI
     const altX = Math.min(cssW - 106, cx + 238);
-    drawRoundedBox(altX, tapeY, 84, tapeH, 10, 'rgba(8,17,29,0.72)', 'rgba(128,198,226,0.34)');
+    box(altX, tapeY, 84, tapeH, 10, 'rgba(8,17,29,0.74)', 'rgba(128,198,226,0.36)');
     ctx.save(); ctx.beginPath(); ctx.rect(altX + 2, tapeY + 4, 80, tapeH - 8); ctx.clip();
     const minFt = Math.max(0, Math.floor((altFt - 500) / 100) * 100);
     for (let f = minFt; f <= minFt + 1100; f += 100) {
@@ -233,19 +231,18 @@ export function createHudRenderer(canvas) {
       if (maj) { ctx.fillStyle = '#d2e8f5'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left'; ctx.fillText(String(f), altX + 24, y + 4); }
     }
     ctx.restore();
-    drawRoundedBox(altX - 2, cy - 18, 94, 36, 7, 'rgba(7,17,29,0.94)', '#58ff9c');
+    box(altX - 2, cy - 18, 94, 36, 7, 'rgba(7,17,29,0.95)', '#58ff9c');
     ctx.fillStyle = '#9ac6db'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'left'; ctx.fillText('ALT FT', altX + 8, cy - 5);
     ctx.fillStyle = '#ffffff'; ctx.font = 'bold 19px monospace'; ctx.fillText(String(altFt).padStart(4, ' '), altX + 8, cy + 13);
 
-    drawRoundedBox(altX - 2, tapeY + tapeH + 6, 94, 34, 7, 'rgba(8,17,29,0.82)', 'rgba(154,210,232,0.30)');
+    box(altX - 2, tapeY + tapeH + 6, 94, 34, 7, 'rgba(8,17,29,0.84)', 'rgba(154,210,232,0.32)');
     ctx.font = 'bold 10px monospace'; ctx.fillStyle = '#9ac6db'; ctx.fillText(`AGL ${aglFt} FT`, altX + 7, tapeY + tapeH + 20);
     ctx.fillStyle = vsiFpm < -800 ? '#ff6b74' : '#58ff9c'; ctx.fillText(`VSI ${vsiFpm >= 0 ? '+' : ''}${vsiFpm}`, altX + 7, tapeY + tapeH + 34);
   }
 
-  function drawStatusInstruments(state, mission, sortie, biome, isCockpit, controlsState) {
-    // TOP-LEFT SORTIE OBJECTIVE PANEL
+  function drawStatusInstruments(state, mission, sortie, biome, isCockpit, controlsState, weaponHud) {
     const distKm = (state.position.distanceTo(mission.waypointPos) / 1000).toFixed(2);
-    drawRoundedBox(20, 18, 312, 86, 11, 'rgba(8,18,30,0.82)', 'rgba(255,164,71,0.45)');
+    box(20, 18, 316, 86, 11, 'rgba(8,18,30,0.84)', 'rgba(255,164,71,0.48)');
     ctx.textAlign = 'left'; ctx.font = 'bold 11px monospace'; ctx.fillStyle = '#ffaa3b';
     ctx.fillText(`${sortie.code} · ${sortie.title.toUpperCase()}`, 32, 37);
     ctx.font = 'bold 14.5px monospace'; ctx.fillStyle = '#ffffff';
@@ -256,30 +253,20 @@ export function createHudRenderer(canvas) {
     ctx.fillStyle = '#9ec4d8';
     ctx.fillText(`SCORE ${mission.score.toLocaleString()}   COMBO x${mission.combo}   ${biome.label}`, 32, 93);
 
-    if (mission.activeLockProgress > 0.02) {
-      const bx = cssW * 0.5 - 90; const by = cssH * 0.62;
-      drawRoundedBox(bx, by, 180, 22, 6, 'rgba(8,18,30,0.85)', '#4de6ff');
-      ctx.fillStyle = '#4de6ff'; ctx.fillRect(bx + 4, by + 4, 172 * mission.activeLockProgress, 14);
-      ctx.fillStyle = '#08111c'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
-      ctx.fillText(`SCANNING DRONE ${Math.round(mission.activeLockProgress * 100)}%`, cssW * 0.5, by + 15);
-    }
-
-    // Top-right telemetry strip with live relative Wind Direction Arrow
     const windKt = Math.round(Math.hypot(biome.windX, biome.windZ) * UNITS.MPS_TO_KNOTS);
     const windRad = Math.atan2(biome.windX, -biome.windZ) - state.headingDeg * UNITS.DEG_TO_RAD;
-    drawRoundedBox(cssW - 404, 18, 384, 28, 8, 'rgba(8,17,29,0.74)', 'rgba(148,206,232,0.28)');
-    ctx.save(); ctx.translate(cssW - 388, 32); ctx.rotate(windRad);
+    box(cssW - 418, 18, 398, 28, 8, 'rgba(8,17,29,0.78)', 'rgba(148,206,232,0.30)');
+    ctx.save(); ctx.translate(cssW - 402, 32); ctx.rotate(windRad);
     ctx.strokeStyle = '#4de6ff'; ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.moveTo(0, 5); ctx.lineTo(0, -5); ctx.lineTo(-3, -2); ctx.moveTo(0, -5); ctx.lineTo(3, -2); ctx.stroke();
     ctx.restore();
     ctx.fillStyle = '#c4dfed'; ctx.font = 'bold 10.5px monospace'; ctx.textAlign = 'left';
-    ctx.fillText(`WIND ${windKt} KT · ${isCockpit ? 'COCKPIT' : 'CHASE'} (C) · ${controlsState.mouseYokeEnabled ? 'MOUSE YOKE' : 'KEYS/WHEEL'} (V) · HELP (H)`, cssW - 374, 36);
+    ctx.fillText(`WIND ${windKt} KT · GUN ${weaponHud.ammo} · MSL ${weaponHud.missilesLeft} (X) · VIEW (C) · HELP (H)`, cssW - 388, 36);
 
     if (isCockpit) return;
 
-    // BOTTOM-LEFT INSTRUMENT CLUSTER
-    const panelH = 112; const panelY = cssH - panelH - 18; const panelW = 352;
-    drawRoundedBox(20, panelY, panelW, panelH, 12, 'rgba(8,17,29,0.82)', 'rgba(148,206,232,0.36)');
+    const panelH = 112; const panelY = cssH - panelH - 18; const panelW = 368;
+    box(20, panelY, panelW, panelH, 12, 'rgba(8,17,29,0.84)', 'rgba(148,206,232,0.38)');
     const ahX = 76; const ahY = panelY + 56; const ahR = 40;
     ctx.save(); ctx.beginPath(); ctx.arc(ahX, ahY, ahR, 0, Math.PI * 2); ctx.clip();
     ctx.translate(ahX, ahY); ctx.rotate(-state.rollDeg * UNITS.DEG_TO_RAD);
@@ -307,17 +294,18 @@ export function createHudRenderer(canvas) {
     const pills = [
       { text: state.gearDown ? 'GEAR DN' : 'GEAR UP', active: state.gearDown, color: '#52f29c' },
       { text: `FLP ${FLAP_MODES[state.flapIndex].label}`, active: state.flapIndex > 0, color: '#4de6ff' },
-      { text: `${state.gForce.toFixed(1)}G`, active: Math.abs(state.gForce) > 4.5, color: '#ffaa3b' },
+      { text: `${state.gForce.toFixed(1)}G`, active: Math.abs(state.gForce) > 3.0, color: '#ffaa3b' },
+      { text: `MSL ${weaponHud.missilesLeft}`, active: weaponHud.lockProgress >= 0.99, color: '#ff5c6a' },
     ];
     let px = barX;
     for (const p of pills) {
-      drawRoundedBox(px, pillsY, 66, 20, 5, p.active ? 'rgba(82,242,156,0.16)' : 'rgba(255,255,255,0.06)', p.active ? p.color : 'rgba(255,255,255,0.16)');
-      ctx.fillStyle = p.active ? p.color : '#a4bece'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
-      ctx.fillText(p.text, px + 33, pillsY + 13.5); px += 72;
+      box(px, pillsY, 54, 20, 5, p.active ? 'rgba(82,242,156,0.16)' : 'rgba(255,255,255,0.06)', p.active ? p.color : 'rgba(255,255,255,0.16)');
+      ctx.fillStyle = p.active ? p.color : '#a4bece'; ctx.font = 'bold 9.5px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(p.text, px + 27, pillsY + 13.5); px += 59;
     }
   }
 
-  function drawNavigationRadar(state, mission) {
+  function drawNavigationRadar(state, mission, drones) {
     const r = 68; const cx = cssW - r - 22; const cy = cssH - r - 22; const rangeM = 2100;
     const hdgRad = state.headingDeg * UNITS.DEG_TO_RAD;
     const cosH = Math.cos(hdgRad); const sinH = Math.sin(hdgRad);
@@ -327,11 +315,9 @@ export function createHudRenderer(canvas) {
     ctx.fillStyle = 'rgba(7,16,27,0.86)'; ctx.fill();
     ctx.strokeStyle = 'rgba(77,230,255,0.48)'; ctx.lineWidth = 2; ctx.stroke();
 
-    // Terrain archipelago coastline silhouette inside clipped radar circle
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, r + 2, 0, Math.PI * 2); ctx.clip();
-    const scale = (r - 6) / rangeM;
-    const imgSize = WORLD.EXTENT * scale;
+    const scale = (r - 6) / rangeM; const imgSize = WORLD.EXTENT * scale;
     ctx.translate(cx, cy); ctx.rotate(-hdgRad);
     ctx.drawImage(terrainMap, -state.position.x * scale - imgSize * 0.5, -state.position.z * scale - imgSize * 0.5, imgSize, imgSize);
     ctx.restore();
@@ -355,6 +341,11 @@ export function createHudRenderer(canvas) {
       const p = project(rwy.centerX, rwy.centerZ);
       ctx.fillStyle = rwy.type === 'carrier' ? '#4de6ff' : '#52f29c'; ctx.fillRect(p.x - 4, p.y - 2, 8, 4);
     }
+    for (const d of drones) {
+      if (d.tagged) continue;
+      const p = project(d.position.x, d.position.z);
+      ctx.fillStyle = '#ff4b5a'; ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.fill();
+    }
     const wp = project(mission.waypointPos.x, mission.waypointPos.z);
     ctx.fillStyle = '#ffaa3b';
     ctx.beginPath(); ctx.moveTo(wp.x, wp.y - 5.5); ctx.lineTo(wp.x + 5.5, wp.y); ctx.lineTo(wp.x, wp.y + 5.5); ctx.lineTo(wp.x - 5.5, wp.y); ctx.closePath(); ctx.fill();
@@ -365,12 +356,11 @@ export function createHudRenderer(canvas) {
   }
 
   function drawScreenWaypoint(camera, mission) {
-    const wp = mission.waypointPos.clone(); wp.project(camera);
+    const wp = mission.waypointPos.clone().project(camera);
     if (wp.z > 1) return;
     const sx = (wp.x * 0.5 + 0.5) * cssW; const sy = (-wp.y * 0.5 + 0.5) * cssH;
     if (sx < 40 || sx > cssW - 40 || sy < 60 || sy > cssH - 60) return;
-
-    const col = mission.waypointType === 'runway' ? '#52f29c' : mission.waypointType === 'drone' ? '#4de6ff' : '#ffba42';
+    const col = mission.waypointType === 'runway' ? '#52f29c' : mission.waypointType === 'drone' ? '#ff5c6a' : '#ffba42';
     ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(sx, sy - 11); ctx.lineTo(sx + 11, sy); ctx.lineTo(sx, sy + 11); ctx.lineTo(sx - 11, sy); ctx.closePath(); ctx.stroke();
     ctx.fillStyle = col; ctx.font = 'bold 10.5px monospace'; ctx.textAlign = 'center';
@@ -379,15 +369,16 @@ export function createHudRenderer(canvas) {
     ctx.restore();
   }
 
-  function renderHud(state, mission, sortie, biome, camera, cameraMode, controlsState, hideHud = false) {
+  function renderHud(state, mission, sortie, biome, camera, cameraMode, controlsState, weaponHud, drones = [], hideHud = false) {
     ctx.clearRect(0, 0, cssW, cssH);
     if (hideHud) return;
     const isCockpit = cameraMode === 'cockpit';
     drawScreenWaypoint(camera, mission);
+    drawTargetLockBox(camera, state, weaponHud, drones);
     drawCollimatedHud(state, mission, isCockpit);
     drawPrimaryFlightTapes(state, mission);
-    drawStatusInstruments(state, mission, sortie, biome, isCockpit, controlsState);
-    if (!isCockpit) drawNavigationRadar(state, mission);
+    drawStatusInstruments(state, mission, sortie, biome, isCockpit, controlsState, weaponHud);
+    if (!isCockpit) drawNavigationRadar(state, mission, drones);
 
     if (controlsState.mouseYokeEnabled && !state.crashed) {
       const mx = (controlsState.mouseNormX * 0.5 + 0.5) * cssW;

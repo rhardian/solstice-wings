@@ -1,7 +1,8 @@
-// Solstice Wings — Main WebGL engine orchestrator, fixed-timestep physics loop, and sortie lifecycle controller.
+// Solstice Wings — Main WebGL2 engine orchestrator, HDR bloom post-processing, weapons, and sortie lifecycle.
 
 import * as THREE from 'three';
 import { AIRFRAMES, BIOMES, FLAP_MODES, RUNWAYS, SORTIES } from './config.js';
+import { createPostProcessor } from './postProcess.js';
 import { createFlightControls } from './controls.js';
 import { createCameraRig } from './cameraRig.js';
 import { createFlightAudio } from './audioSynth.js';
@@ -9,11 +10,12 @@ import { createOceanSurface } from './waterShader.js';
 import { createAtmosphericSky } from './skyShader.js';
 import { buildArchipelagoTerrain } from './terrain.js';
 import { createFlightEffects } from './effects.js';
+import { createWeaponSystem } from './weapons.js';
 import { createAircraftState, stepAerodynamics } from './aerodynamics.js';
 import { createMissionController } from './missions.js';
 import { buildKestrelAircraft } from './aircraftModel.js';
-import { createHudRenderer } from './hudCanvas.js';
 import { buildWorldLandmarks } from './landmarks.js';
+import { createHudRenderer } from './hudCanvas.js';
 import { createUiOverlay } from './uiOverlay.js';
 import { applyShotPreset } from './shotDirector.js';
 
@@ -24,23 +26,23 @@ const renderer = new THREE.WebGLRenderer({ canvas: sceneCanvas, antialias: true,
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMapping = THREE.NoToneMapping;
 
+const postProcessor = createPostProcessor(renderer);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 20000);
 
 const sky = createAtmosphericSky(scene);
 const ocean = createOceanSurface(scene);
-const terrain = buildArchipelagoTerrain();
-scene.add(terrain);
+scene.add(buildArchipelagoTerrain());
 const landmarks = buildWorldLandmarks(scene);
 const aircraftModel = buildKestrelAircraft(scene);
 const effects = createFlightEffects(scene);
+const audio = createFlightAudio();
+const weapons = createWeaponSystem(scene, effects, audio);
 const mission = createMissionController(scene, effects);
 const cameraRig = createCameraRig(camera);
 const hud = createHudRenderer(hudCanvas);
-const audio = createFlightAudio();
 
 const BIOME_KEYS = Object.keys(BIOMES);
 let currentSortie = SORTIES[0];
@@ -60,7 +62,9 @@ function applyBiome(biomeKey) {
 function handleResize() {
   const w = window.innerWidth; const h = window.innerHeight;
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  renderer.setSize(w, h, false); hud.resize(w, h);
+  renderer.setSize(w, h, false);
+  postProcessor.resize(w, h);
+  hud.resize(w, h);
 }
 
 function buildCrashDebrief(state) {
@@ -86,6 +90,7 @@ function startSortie(sortie, opts = {}) {
   simFrozen = false;
   applyBiome(sortie.biome);
   effects.resetEffects();
+  weapons.resetWeapons(currentAirframe);
   aircraftModel.applyAirframeVariant(currentAirframe);
   aircraftState = createAircraftState(sortie, currentAirframe);
   mission.loadSortie(sortie);
@@ -102,7 +107,7 @@ function startSortie(sortie, opts = {}) {
 }
 
 const ui = createUiOverlay({
-  onSelectAirframe(af) { currentAirframe = af; aircraftModel.applyAirframeVariant(af); },
+  onSelectAirframe(af) { currentAirframe = af; aircraftModel.applyAirframeVariant(af); weapons.resetWeapons(af); },
   onPreviewSortie(sortie) { currentSortie = sortie; applyBiome(sortie.biome); aircraftState = createAircraftState(sortie, currentAirframe); mission.loadSortie(sortie); },
   onLaunchSortie(sortie, af) { startSortie(sortie, { airframe: af ?? currentAirframe }); },
   onResume() { if (gamePhase === 'paused') { gamePhase = 'flying'; ui.setPauseVisible(false, currentSortie, {}); } },
@@ -124,6 +129,15 @@ const controls = createFlightControls(sceneCanvas, {
     if (gamePhase !== 'flying') return;
     aircraftState.flapIndex = (aircraftState.flapIndex + 1) % FLAP_MODES.length; audio.playGearClunk();
     ui.updateMissionToast(`FLAPS · ${FLAP_MODES[aircraftState.flapIndex].label}`);
+  },
+  onLaunchMissile() {
+    if (gamePhase !== 'flying') return;
+    audio.unlock();
+    if (weapons.launchMissile(aircraftState)) ui.updateMissionToast('FOX TWO — IR MISSILE AWAY');
+  },
+  onDeployFlares() {
+    if (gamePhase !== 'flying') return;
+    if (weapons.deployFlares(aircraftState)) ui.updateMissionToast('COUNTERMEASURE FLARES DEPLOYED');
   },
   onToggleMouseYoke(on) { ui.updateMissionToast(on ? 'MOUSE YOKE ENABLED' : 'MOUSE YOKE OFF'); },
   onToggleInvertPitch(on) { ui.updateMissionToast(on ? 'PITCH INVERTED' : 'PITCH NORMAL'); },
@@ -156,7 +170,7 @@ window.addEventListener('resize', handleResize);
 
 const shotParam = new URLSearchParams(window.location.search).get('shot');
 const engineHandle = {
-  startSortie, mission, cameraRig, aircraftModel, effects, ui,
+  startSortie, mission, cameraRig, aircraftModel, effects, weapons, ui,
   getAircraftState: () => aircraftState,
   freezeSimulation() { simFrozen = true; gamePhase = 'debrief'; },
 };
@@ -187,8 +201,8 @@ function animate(nowMs) {
     ocean.updateOceanUniforms(simTimeSec);
     landmarks.updateLandmarks(rawDt, simTimeSec, aircraftState);
     aircraftModel.updateAircraftAnimations(aircraftState, rawDt, simTimeSec, false, mission.progress);
-    renderer.render(scene, camera);
-    hud.renderHud(aircraftState, mission.progress, currentSortie, currentBiome, camera, 'chase', controls.state, true);
+    postProcessor.render(scene, camera);
+    hud.renderHud(aircraftState, mission.progress, currentSortie, currentBiome, camera, 'chase', controls.state, weapons.hudState, [], true);
     return;
   }
 
@@ -202,11 +216,11 @@ function animate(nowMs) {
         audio.playTouchdownSound();
         effects.emitTouchdownSmoke(aircraftState.position, ev.hardTouchdown ? 22 : 16);
         if (aircraftState.arrestedWire) {
-          effects.emitWireSparks(aircraftState.position, 22);
+          effects.emitWireSparks(aircraftState.position, 24);
           const cvn = RUNWAYS.find((r) => r.id === 'cvn-42');
           aircraftModel.root.updateMatrixWorld(true);
           aircraftModel.getTailhookWorldPosition(_hookPos);
-          effects.setArrestingWire(_hookPos, new THREE.Vector3(cvn.centerX - 18, cvn.elevation + 0.18, cvn.centerZ + 62), new THREE.Vector3(cvn.centerX + 12, cvn.elevation + 0.18, cvn.centerZ + 62));
+          effects.setArrestingWire(_hookPos, new THREE.Vector3(cvn.centerX - 18.5, cvn.elevation + 0.18, cvn.centerZ + 52), new THREE.Vector3(cvn.centerX + 12, cvn.elevation + 0.18, cvn.centerZ + 52));
         }
         if (aircraftState.touchdownReport) {
           const td = aircraftState.touchdownReport;
@@ -218,6 +232,12 @@ function animate(nowMs) {
         gamePhase = 'debrief'; ui.showDebriefPanel(buildCrashDebrief(aircraftState));
       }
     }
+    weapons.updateWeapons(aircraftState, input, mission.getDrones(), rawDt, {
+      onTargetDestroyed(drone, method) {
+        audio.playCrashSound(); audio.playRingChime();
+        mission.destroyTarget(drone, method, { onObjectiveHit(msg) { ui.updateMissionToast(msg, 'success'); } });
+      },
+    });
     mission.updateMissionProgress(aircraftState, rawDt, simTimeSec, {
       onObjectiveHit(msg) { audio.playRingChime(); ui.updateMissionToast(msg, 'success'); },
       onSortieComplete(report) { audio.playRingChime(); gamePhase = 'debrief'; ui.showDebriefPanel(report); },
@@ -242,8 +262,8 @@ function animate(nowMs) {
 
   cameraRig.updateCameraRig(aircraftState, aircraftModel, rawDt, simTimeSec);
   audio.updateEngineAndWindAudio(aircraftState, rawDt, gamePhase !== 'flying' || simFrozen);
-  renderer.render(scene, camera);
-  hud.renderHud(aircraftState, mission.progress, currentSortie, currentBiome, camera, cameraRig.getMode(), controls.state, gamePhase === 'debrief');
+  postProcessor.render(scene, camera);
+  hud.renderHud(aircraftState, mission.progress, currentSortie, currentBiome, camera, cameraRig.getMode(), controls.state, weapons.hudState, mission.getDrones(), gamePhase === 'debrief');
 }
 
 requestAnimationFrame(animate);

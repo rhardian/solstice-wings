@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Solstice Wings — 3D Flight Game</title>
+  <title>Solstice Wings — 3D Flight &amp; Carrier Combat Sim</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
   {
@@ -17,40 +17,36 @@
   <div id="viewport">
     <canvas id="scene-canvas" aria-label="Solstice Wings 3D Flight View"></canvas>
     <canvas id="hud-canvas" aria-hidden="true"></canvas>
-
     <div id="toast-stack" aria-live="polite"></div>
 
     <aside id="controls-panel" class="glass-panel hidden">
       <div class="panel-header">
-        <span class="panel-tag">FLIGHT MANUAL</span>
+        <span class="panel-tag">FLIGHT &amp; WEAPONS MANUAL</span>
         <button id="close-help-btn" class="icon-btn" type="button" title="Close (H)">✕</button>
       </div>
       <div class="controls-grid">
         <div><kbd>W</kbd>/<kbd>S</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd></div><div>Pitch nose down / up</div>
         <div><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd></div><div>Roll bank left / right</div>
         <div><kbd>Q</kbd>/<kbd>E</kbd></div><div>Rudder yaw left / right</div>
-        <div><kbd>Shift</kbd>/<kbd>Ctrl</kbd> or Wheel</div><div>Throttle up / down</div>
+        <div><kbd>Shift</kbd>/<kbd>Ctrl</kbd> or Wheel</div><div>Throttle / Afterburner</div>
+        <div><kbd>Space</kbd> / Click</div><div>Rotary cannon / Drop crate / Brake</div>
+        <div><kbd>X</kbd> / <kbd>Z</kbd></div><div>Fire IR missile / Countermeasure flares</div>
         <div><kbd>B</kbd></div><div>Hold airbrake / wheel brake</div>
-        <div><kbd>F</kbd></div><div>Cycle flaps (UP / T/O / LAND)</div>
-        <div><kbd>G</kbd></div><div>Toggle landing gear</div>
-        <div><kbd>Space</kbd> / Click</div><div>Supply drop / Tag pulse / Brake</div>
-        <div><kbd>C</kbd></div><div>Cycle camera (Chase / Cockpit / Orbit)</div>
-        <div><kbd>V</kbd></div><div>Toggle Mouse Yoke assist</div>
-        <div><kbd>I</kbd></div><div>Invert pitch axis</div>
-        <div><kbd>T</kbd></div><div>Cycle weather / time (Free Flight)</div>
-        <div><kbd>M</kbd> / <kbd>P</kbd> / <kbd>R</kbd></div><div>Mute audio / Pause / Instant restart</div>
+        <div><kbd>G</kbd> / <kbd>F</kbd></div><div>Landing gear / Flaps (UP · T/O · LAND)</div>
+        <div><kbd>C</kbd> / <kbd>V</kbd> / <kbd>I</kbd></div><div>Camera / Mouse Yoke / Invert pitch</div>
+        <div><kbd>T</kbd> / <kbd>M</kbd> / <kbd>P</kbd> / <kbd>R</kbd></div><div>Weather / Mute / Pause / Restart</div>
       </div>
     </aside>
 
     <section id="briefing-screen" class="overlay-screen">
       <div class="briefing-card glass-panel">
         <div class="brand-row">
-          <div class="brand-badge">KESTREL MK-IV</div>
-          <div class="brand-meta">OFFLINE 3D AERODYNAMIC FLIGHT</div>
+          <div class="brand-badge">KESTREL MK-V · SHEARWATER F-9 · ALBATROSS C-12</div>
+          <div class="brand-meta">OFFLINE WEBGL2 AERODYNAMIC FLIGHT</div>
         </div>
         <h1 class="game-title">SOLSTICE WINGS</h1>
         <p class="game-subtitle">
-          Master throttle discipline, energy turns, fuel reserves, and precision landings across a volcanic archipelago, alpine storm fjords, and naval carrier decks.
+          Master 6-DOF aerodynamics, energy dogfights, volcanic thermals, alpine supply drops, dead-stick glides, and CVN-42 carrier wire traps.
         </p>
 
         <div id="airframe-list" class="airframe-bar"></div>
@@ -58,12 +54,13 @@
 
         <div class="briefing-footer">
           <div class="quick-keys">
-            <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Fly</span>
+            <span><kbd>WASD</kbd> Fly</span>
             <span><kbd>Shift</kbd>/<kbd>Ctrl</kbd> Throttle</span>
+            <span><kbd>Space</kbd> Cannon/Drop</span>
+            <span><kbd>X</kbd> Missile</span>
             <span><kbd>C</kbd> Cockpit</span>
             <span><kbd>G</kbd> Gear</span>
             <span><kbd>F</kbd> Flaps</span>
-            <span><kbd>V</kbd> Mouse Yoke</span>
           </div>
           <div class="briefing-actions">
             <button id="toggle-help-btn" class="btn secondary" type="button">Controls (H)</button>
@@ -76,20 +73,11 @@
     <section id="pause-screen" class="overlay-screen hidden">
       <div class="pause-card glass-panel">
         <div class="panel-tag">FLIGHT PAUSED</div>
-        <h2 id="pause-sortie-title">SORTIE 1 — CALDERA RING RUN</h2>
+        <h2 id="pause-sortie-title">SORTIE 01 — CALDERA RING RUN</h2>
         <div class="pause-toggles">
-          <label class="toggle-row">
-            <input id="opt-mouse-yoke" type="checkbox" />
-            <span>Mouse Yoke Control (<kbd>V</kbd>)</span>
-          </label>
-          <label class="toggle-row">
-            <input id="opt-invert-pitch" type="checkbox" />
-            <span>Invert Pitch Axis (<kbd>I</kbd>)</span>
-          </label>
-          <label class="toggle-row">
-            <input id="opt-mute-audio" type="checkbox" />
-            <span>Mute Engine &amp; Avionics Audio (<kbd>M</kbd>)</span>
-          </label>
+          <label class="toggle-row"><input id="opt-mouse-yoke" type="checkbox" /><span>Mouse Yoke Control (<kbd>V</kbd>)</span></label>
+          <label class="toggle-row"><input id="opt-invert-pitch" type="checkbox" /><span>Invert Pitch Axis (<kbd>I</kbd>)</span></label>
+          <label class="toggle-row"><input id="opt-mute-audio" type="checkbox" /><span>Mute Engine &amp; Avionics Audio (<kbd>M</kbd>)</span></label>
         </div>
         <div class="pause-actions">
           <button id="resume-btn" class="btn primary" type="button">RESUME FLIGHT</button>
@@ -122,7 +110,6 @@
       </div>
     </section>
   </div>
-
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

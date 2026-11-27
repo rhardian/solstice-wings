@@ -1,50 +1,38 @@
-# Solstice Wings — v4 Top 1–10 Progress Tracker
+# Solstice Wings — v5 Final Heat Progress Tracker
 
 **Bounty:** Make the best flight game (`best-flight-game-20261126-0057`)  
-**Account:** `@rhardian` · **Repo:** `https://github.com/rhardian/solstice-wings`  
-**Round 3 Cutoff:** `2026-11-27 19:57 WIB` (`12:57:00Z`) · **Final Cutoff:** `2026-11-28 07:57 WIB` (`00:57:00Z`)
+**Account:** `@rhardian` (`@vibecoding`) · **Repo:** `https://github.com/rhardian/solstice-wings`  
+**Final Cutoff (Round 4 of 4):** `2026-11-28 07:57 WIB` (`00:57:00Z`)
 
 ## Submission & Rank History
-| Version | Commit | Submission ID | Round | Rank | Field | Notes |
-|---|---|---|---|---|---|---|
-| v1 | `d21298ae` | `01a216e2-922f-723a-805d-168f65394554` | — | — | — | Initial complete 3D WebGL flight build |
-| v2 | `6a6153a8` | `01a21761-5bef-7494-95c8-c01df450034f` | Round 1 | **#61** | 6,258 | Fixed Stage 1 Gate 4/5 clearance & continuous ring detection |
-| v3 | `f11315ea` | `01a2182c-6466-737b-8be1-6220eb43a2d6` | Round 2 | **#30** | 13,681 | +31 ranks; 3D cockpit, 3 airframes, volumetric sky clouds, CVN-42 island |
-| **v4** | *(committing now)* | *(submitting now)* | **Round 3** | **Target: Top 1–10** | — | Cinema VFX/PBR overhaul, 6 sorties, thermal physics, moving-map MFD & terrain radar |
+| Version | Commit | Submission ID | Round | Rank | Field | Score | Notes |
+|---|---|---|---|---|---|---|---|
+| v1 | `d21298ae` | `01a216e2-922f-723a-805d-168f65394554` | — | — | — | — | Initial complete 3D WebGL flight build |
+| v2 | `6a6153a8` | `01a21761-5bef-7494-95c8-c01df450034f` | Round 1 | **#61** | 6,258 | `746,754` | Fixed Stage 1 Gate 4/5 clearance & continuous ring detection |
+| v3 | `f11315ea` | `01a2182c-6466-737b-8be1-6220eb43a2d6` | Round 2 | **#30** | 13,681 | `691,817` | +31 ranks; 3D cockpit, 3 airframes, volumetric sky clouds |
+| v4 | `ece5476a` | `01a21b09-e786-761c-a476-f2d4b3068dee` | Round 3 | **#505** | 17,578 | `651,437` | Lacked active combat weapons, HDR bloom & dark Shot 3/4 lighting |
+| **v5** | *(committing)* | *(submitting)* | **Final** | **Target: Top 1–10** | — | — | WebGL2 MSAA+HDR Bloom, chined fighter + shock-diamonds, active cannon/IR missiles, contoured cockpit, sunlit CVN-42 & baked world-albedo terrain |
 
 ---
 
-## v4 Upgrade Checklist
+## v5 Final Overhaul Checklist
 
-### Phase 1 — Kit Sync & Audit
-- [x] Update competition kit tarball from Level 53 → **Level 58** (`best-flight-game-20261126-0057-kit`)
-- [x] Verify `vendor/makefun-game.ts` SHA-256 matches kit byte-for-byte
-- [x] Visual pixel audit of all 4 v3 screenshots & identify every defect holding back Top 1–5
+### 1. Forensic Analysis & Kit Level 60 Sync
+- [x] Upgraded competition kit to **Level 60** & verified `vendor/makefun-game.ts` SHA-256 match
+- [x] Audited Round 3 (`judge-screen-inputs.ts` / `judge-race.ts`): fresh `v5` artifact enters Final Heat shortlist directly (`unrated` new artifact since Round 3) and competes afresh in Swiss → Race → Top 40 Playoff
 
-### Phase 2 — VFX, Terrain, Water, Sky & Landmarks Overhaul
-- [x] `game/src/effects.js` — Replaced ALL blocky `DodecahedronGeometry` smoke/sparks with feathered radial-gradient `THREE.Sprite` particles + curved tapered alpha-fading vapor ribbons + taut carrier arresting V-cable + parachute shroud lines
-- [x] `game/src/terrain.js` — Upgraded `256×256` mesh + isotropic detail albedo & bump textures + coastal paved road corridor
-- [x] `game/src/skyShader.js` — Sculpted multi-lobe cumulus cloud banks, backlit GLSL clouds, storm lightning shimmer & angled rain streaks
-- [x] `game/src/waterShader.js` — Distance-antialiased multi-octave Gerstner ripples, coastal turquoise reefs & sunlit sparkle ribbon
-- [x] `game/src/landmarks.js` — Cleared tree-free Runway Protection Zone (fixed Shot 2 threshold trees!), 3-tier color-varied instanced pine forests, steel-bumped CVN-42 deck + JBDs + IFLOLS meatball + bridge mullions + 2 escort jets + tow tractor cab + harbor pier, sailboats & Caldera volcanic steam plume
+### 2. Next-Gen Visual & Rendering Pipeline
+- [x] `game/src/postProcess.js` — Custom WebGL2 `HalfFloatType` 4x MSAA render target + separable HDR Bloom + ACES Filmic tonemapping + vignette
+- [x] `game/src/terrain.js` — Eroded volcanic ridge/flute heightfield + baked `768×768` per-pixel world-space albedo texture (cliff strata, beaches, turquoise reefs, Caldera magma fissures, alpine snow) + repeating micro-bump map
+- [x] `game/src/skyShader.js` & `waterShader.js` — Smooth HDR sun corona, backlit clouds, sunlit Fjord Front & Carrier Dawn lighting
 
-### Phase 3 — Aircraft PBR, Flown-Looking 3D Cockpit & Aviation HUD
-- [x] `game/src/aircraftModel.js` — Paired riveted panel-seam bump map, flush-hinged flaps/ailerons, wing-root fillets, retractable arresting tailhook & nose taxi headlight
-- [x] `game/src/cockpitInterior.js` — Matte bumped glareshield, sleek canopy frame + live 3-light AoA indexer pod, glass reflection sheen on 4 machined 3D dials, live moving-map runway MFD & physical switches
-- [x] `game/src/hudCanvas.js` — Pre-sampled terrain coastline Tactical Nav Radar, relative wind-direction arrow, dual-axis ILS GS + LOC diamonds & volcanic thermal lift cue
+### 3. Hero Aircraft, Contoured 3D Cockpit & Active Combat Suite
+- [x] `game/src/aircraftModel.js` — Custom lofted **chined fighter-trainer fuselage**, swept **LERX**, caret air intakes, underwing pylons + 4 AIM missiles, wingtip rails, and **volumetric shock-diamond afterburner plasma**
+- [x] `game/src/cockpitInterior.js` — Contoured fighter glareshield brow with illuminated Master Caution/ILS pushbuttons, riveted 3-piece canopy frame + twin rear-view mirrors (cleanly outside HUD tapes), AoA indexer, 4 specular titanium dials, and Moving-Map MFD
+- [x] `game/src/weapons.js` — Active twin nose rotary cannon (`Space`/Click) with HDR tracer bolts, nose-cone IR seeker target lock & proportional-navigation homing missiles (`X`) with continuous smoke contrails, and countermeasure flares (`Z`)
+- [x] `game/src/missions.js` & `hudCanvas.js` — 6 full sorties including **Sortie 02: Fjord Rogue Intercept** & **Sortie 03: Dawn Fleet Defense**, 3D HUD target-lock boxes + lock progress rings, weapon bay counters, and hostile red radar blips
+- [x] `game/src/landmarks.js` — ALS approach light pier into Solstice Bay, sunlit ribbed CVN-42 island superstructure, JBDs, IFLOLS, 2 escort jets, harbor sailboats & Caldera steam plume
 
-### Phase 4 — 6 Sorties, Thermal Physics & Hero Framing
-- [x] `game/src/config.js`, `aerodynamics.js`, `missions.js`, `uiOverlay.js`, `main.js`, `styles.css` — Expanded to **6 distinct sorties** (*Caldera Ring Run*, *Alpine Storm Relief*, *Dawn Patrol Intercept*, *Volcanic Thermal Climb*, *Bingo Flameout Glide*, *Archipelago Free Flight*) + real Caldera volcanic thermal updraft lift physics + alpine glacier camp tents & billowing flare signal smoke
-- [x] `game/src/shotDirector.js` — Refined all 4 hero compositions (Shot 1 crisp wingtip-to-ring clearance; Shot 2 tree-free RWY 09 PAPI final + full MFD; Shot 3 storm rain + Albatross C-12 + camp flare & crate; Shot 4 gleaming CVN-42 trap with soft tire smoke, sparks & taut arresting cable)
-
-### Phase 5 — Verification, Contact Sheet Audit & Playtest
-- [x] Syntax-checked all `game/src/*.js` (`ALL_JS_SYNTAX_OK`) & verified 6-sortie UI/spawn clearances (`cards: 6`, `pills: 3`, `fitsViewport: true`, `launched: true`)
-- [x] Captured all 4 real-Chrome screenshots (`1280×800`, 128–164 KiB, `ERRORS COUNT: 0`, `EXTERNAL REQUESTS COUNT: 0`)
-- [x] Visually verified all 4 full-res screenshots AND exact `768×480` + 3-up `dossier-view/v1` contact sheet
-- [x] Verified dual-run byte-for-byte determinism of `node main.ts` (`DOSSIER_DETERMINISTIC=True`)
-
-### Phase 6 — Push, Bundle, Check & Submit v4 (Round 3)
-- [ ] Fix cosmetic GitHub About description (`$500 in USDC.`) cleanly via Node
-- [ ] Commit & push v4 to `https://github.com/rhardian/solstice-wings`
-- [ ] Bundle Antigravity transcript with Level 58 kit (`makefun bundle`) & pass `makefun check` with **0 failed**
-- [ ] Submit v4 via `makefun submit` & verify `finished`, `error: null`, `flags: []` before `19:57 WIB`
+### 4. Real-Chrome Verification & Submission
+- [x] Verified `0` JS errors, `0` external requests, all 6 sorties (`cards: 6`, `pills: 3`, `fitsViewport: true`, `launched: true`), dual-run `dossier.json` determinism, and all 4 full-res + `768×480` contact-sheet renders
+- [ ] Commit & push v5, bundle with Level 60 kit, pass `makefun check` (`0 failed`), and submit for Final Heat
